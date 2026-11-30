@@ -1,0 +1,13 @@
+{
+  "urls": [
+    ["pylotos/ui/__init__.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/__init__.py"],
+    ["pylotos/ui/theme.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/theme.py"],
+    ["pylotos/ui/profile.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/profile.py"],
+    ["pylotos/ui/canvas.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/canvas.py"],
+    ["pylotos/ui/state.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/state.py"],
+    ["pylotos/ui/components.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/components.py"],
+    ["pylotos/ui/app.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/app.py"],
+    ["pylotos/ui/widgets.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/widgets.py"]
+  ],
+  "version": "0.1.0"
+}

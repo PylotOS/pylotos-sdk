@@ -1,0 +1,51 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pylotos-sdk"
+version = "0.1.0"
+description = "Official PylotOS MicroPython Developer SDK: adaptive multi-display UI/UX & Dashboard toolkit (pylotos.ui), IDE type stubs, and PC simulator."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+keywords = ["micropython", "esp32", "pylotos", "ui", "ux", "dashboard", "embedded", "iot"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Software Development :: Embedded Systems",
+    "Topic :: Software Development :: User Interfaces",
+]
+
+[project.scripts]
+pylotos-sim = "pylotos_sim.cli:main"
+
+[project.urls]
+Homepage = "https://pylotos.org"
+Repository = "https://github.com/PylotOS/pylotos-sdk"
+Firmware = "https://github.com/PylotOS/pylotos"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+include-package-data = true
+
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = true
+
+[tool.setuptools.package-data]
+"*" = ["*.pyi", "py.typed"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
