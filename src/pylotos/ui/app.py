@@ -11,6 +11,7 @@ import hal
 from pylotos.ui import theme
 from pylotos.ui.canvas import Canvas
 from pylotos.ui.components import Screen
+from pylotos.ui.notifications import NotificationManager
 from pylotos.ui.profile import DisplayProfile, InputProfile
 from pylotos.ui.state import State
 from pylotos.ui.widgets import ConfirmDialog, TextInputModal, draw_footer, draw_status_bar
@@ -64,8 +65,7 @@ class App:
         self._stop_req = False
         self._modal = None
         self._modal_target = None
-        self._toast_text = ""
-        self._toast_until_ms = 0
+        self.notifications = NotificationManager()
         self._timers = []
         self._dragging_widget = None
         self._touch_drag_y = None
@@ -76,6 +76,10 @@ class App:
 
         self._index_tree()
         self.state.subscribe(self._on_state_change)
+        theme.theme_manager.subscribe(self._on_theme_change)
+
+    def _on_theme_change(self, _name):
+        self.mark_dirty()
 
     def _index_tree(self):
         self._widgets_by_id = {}
@@ -122,11 +126,17 @@ class App:
 
         return _dec
 
+    def notify(self, message, level="info", duration_ms=2500, icon=None, title=""):
+        """Enqueue a leveled notification banner (`info`/`ok`/`warn`/`err`) on LCD & Web."""
+        nid = self.notifications.push(
+            message, level=level, duration_ms=duration_ms, icon=icon, title=title
+        )
+        self.mark_dirty()
+        return nid
+
     def toast(self, message, duration_ms=2200):
         """Show a non-blocking banner notification on both LCD and Web Dashboard."""
-        self._toast_text = str(message or "")
-        self._toast_until_ms = _ticks_add(_ticks_ms(), max(500, int(duration_ms)))
-        self.mark_dirty()
+        return self.notify(message, level="info", duration_ms=duration_ms)
 
     def confirm(self, action, target="", on_result=None, timeout_ms=20000):
         """Open a modal `ConfirmDialog` over the app."""
@@ -365,12 +375,17 @@ class App:
             else "Headless"
         )
         now = _ticks_ms()
-        toast_s = self._toast_text if (self._toast_until_ms and _ticks_diff(self._toast_until_ms, now) > 0) else ""
+        notif_dict = self.notifications.to_web_dict(now_ms=now)
+        act = notif_dict.get("active")
+        toast_s = act["message"] if act else ""
         return {
             "rev": self.rev,
             "title": self.title,
+            "theme": theme.theme_manager.name,
+            "theme_tokens": theme.theme_manager.web_tokens(),
             "active_screen": self.active_screen,
             "toast": toast_s,
+            "notifications": notif_dict,
             "board": {
                 "board_id": binfo.get("board_id", ""),
                 "board_name": binfo.get("board_name", "PylotOS"),
@@ -409,7 +424,8 @@ class App:
         hdr_title = scr.title if len(self.screens) == 1 else "{} ({}/{})".format(
             scr.title, self.active_screen + 1, len(self.screens)
         )
-        top_h = draw_status_bar(cv, hdr_title)
+        queued_cnt = max(0, self.notifications.pending_count - (1 if self.notifications.active() else 0))
+        top_h = draw_status_bar(cv, hdr_title, icon=getattr(scr, "icon", ""), badge_count=queued_cnt)
         mode = "edit" if self.editing else "nav"
         hint = self.input_profile.hint_for(mode, compact=cv.width < 200)
         foot_h = draw_footer(cv, hint)
@@ -473,15 +489,21 @@ class App:
             ch.last_rect = (lx, sy, cw, ch_h)
             ch.draw(cv, lx, sy, cw, ch_h, ctx)
 
-        # Toast overlay
-        now = _ticks_ms()
-        if self._toast_until_ms and _ticks_diff(self._toast_until_ms, now) > 0 and self._toast_text:
-            tw = min(cv.width - 12, len(self._toast_text) * 8 + 12)
+        # Leveled notification / toast overlay
+        act = self.notifications.active()
+        if act is not None and act.get("message"):
+            msg = act["message"]
+            lvl_col = pal.get(act.get("level", "info"), pal["focus"])
+            has_ico = bool(act.get("icon")) and hasattr(cv, "icon") and cv.width >= 120
+            ico_pad = 14 if has_ico else 0
+            tw = min(cv.width - 12, len(msg) * 8 + 12 + ico_pad)
             tx = (cv.width - tw) // 2
             ty = bot - 16
-            cv.fill_rect(tx, ty, tw, 14, pal["bar_bg"])
-            cv.rect(tx, ty, tw, 14, pal["focus"])
-            cv.text(self._toast_text, tx + 6, ty + 3, pal["gold_hi"], max_chars=max(4, (tw - 8) // 8))
+            cv.fill_rect(tx, ty, tw, 15, pal["bar_bg"])
+            cv.rect(tx, ty, tw, 15, lvl_col)
+            if has_ico:
+                cv.icon(act["icon"], tx + 4, ty + 2, lvl_col, size=10)
+            cv.text(msg, tx + 6 + ico_pad, ty + 3, lvl_col, max_chars=max(4, (tw - 8 - ico_pad) // 8))
 
     def _contains(self, container, target):
         for ch in container.iter_children():
@@ -543,11 +565,9 @@ class App:
                 # 2. Drain Core 0 C WebServer / :8266 browser widget events
                 self._poll_web_events()
 
-                # 3. Advance timers & toast expiry
+                # 3. Advance timers & notification queue
                 now = _ticks_ms()
-                if self._toast_until_ms and _ticks_diff(self._toast_until_ms, now) <= 0:
-                    self._toast_until_ms = 0
-                    self._toast_text = ""
+                if self.notifications.tick(now_ms=now):
                     self.mark_dirty()
 
                 for tm in self._timers:
@@ -567,6 +587,7 @@ class App:
                 await _sleep_ms(self.poll_ms)
         finally:
             self._running = False
+            theme.theme_manager.unsubscribe(self._on_theme_change)
             if self.shell is not None and getattr(self.shell, "active_ui_app", None) is self:
                 self.shell.active_ui_app = None
                 if hasattr(self.shell, "web_svc"):

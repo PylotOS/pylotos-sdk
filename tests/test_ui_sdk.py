@@ -100,13 +100,13 @@ def test_micropython_ast_compatibility_of_frozen_ui_runtime() -> None:
 
 @pytest.mark.parametrize("board_id", sorted(BOARD_PRESETS))
 def test_render_across_all_8_display_archetypes(board_id: str) -> None:
-    """Render the exact same declarative `ui.App` on all 8 display profiles without error."""
+    """Render the exact same declarative `ui.App` on all 30 boards (8 archetypes) without error."""
     env = install_sim(board_id)
     ui = _reload_ui()
     app, _st, _clicked = _build_demo_app(ui)
     cv = ui.Canvas()
 
-    if board_id == "m5stack_nanoc6":
+    if BOARD_PRESETS[board_id]["width"] == 0:
         assert cv.present is False
         assert cv.profile.kind == "headless"
     else:

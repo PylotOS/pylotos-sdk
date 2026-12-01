@@ -46,7 +46,6 @@ class Canvas:
             hal.display_info() if hasattr(hal, "display_info") else {"present": False}
         )
         self.profile = DisplayProfile.detect(info)
-        self.palette = self.profile.palette
         self.present = bool(self.profile.present) and framebuf is not None
         self.width = self.profile.width
         self.height = self.profile.height
@@ -94,6 +93,11 @@ class Canvas:
             self._band_hashes = [None] * num_bands
             self.stats["band_h"] = self._band_h
             self.stats["buf_bytes"] = len(self.buf)
+
+    @property
+    def palette(self):
+        """Return active theme palette for this canvas profile."""
+        return self.profile.palette
 
     @property
     def is_first_band(self):
@@ -345,6 +349,24 @@ class Canvas:
             txt = txt[: max(1, max_c - 1)] + "~"
         x = left + max(0, (avail_w - len(txt) * 8) // 2)
         self.text(txt, x, y, col)
+
+    def measure_text(self, s, font="sm"):
+        """Return `(width_px, height_px)` for proportional/RLE bitmap text."""
+        from pylotos.ui import fonts
+
+        return fonts.measure_text(s, font=font)
+
+    def text_font(self, s, x, y, col=None, font="sm", max_width=0):
+        """Draw proportional bitmap/RLE text (`'sm'`, `'md'`, `'lg'`, `'xl'`, or custom font)."""
+        from pylotos.ui import fonts
+
+        return fonts.draw_text(self, s, x, y, col=col, font=font, max_width=max_width)
+
+    def icon(self, name, x, y, col=None, size=16):
+        """Draw a monochrome 16x16 / 24x24 icon from the built-in icon atlas."""
+        from pylotos.ui import icons
+
+        return icons.draw_icon(self, name, x, y, col=col, size=size)
 
     def badge(self, s, x, y, fg=None, bg=None):
         """Draw a compact pill status badge and return its pixel width."""

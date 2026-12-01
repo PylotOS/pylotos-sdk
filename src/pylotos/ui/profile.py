@@ -46,7 +46,6 @@ class DisplayProfile:
 
         self.mono = self.color_mode == "mono"
         self.is_round = self.shape == "round"
-        self.palette = theme.PALETTE_MONO if self.mono else theme.PALETTE_AVIATOR
 
         # Classify into 8 ergonomic display archetypes
         if not self.present:
@@ -75,6 +74,11 @@ class DisplayProfile:
         self.row_h = 11 if self.kind == "micro_mono" else (13 if self.mono else (18 if self.height <= 140 else 22))
         self.pad = 1 if self.kind == "micro_mono" else (2 if self.mono else 4)
         self.allow_scaled_text = (not self.mono) and self.width >= 128 and self.height >= 128
+
+    @property
+    def palette(self):
+        """Return active semantic RGB565 palette (or high-contrast mono for 1-bit OLEDs)."""
+        return theme.theme_manager.palette_for(self.mono)
 
     @classmethod
     def detect(cls, info=None):

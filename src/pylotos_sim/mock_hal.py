@@ -1,102 +1,42 @@
-"""Pixel-accurate RGB565 / 1-bit OLED & 6-input board simulator for VS Code and pytest."""
+"""Pixel-accurate RGB565 / 1-bit OLED / Round GC9A01 & 6-input 30-board simulator (`pylotos_sim.mock_hal`)."""
 
 from __future__ import annotations
 
+import struct
 import sys
 import types
+import zlib
 from dataclasses import dataclass, field
 from typing import Any
 
-BOARD_PRESETS: dict[str, dict[str, Any]] = {
-    "m5stack_cardputer_adv": {
-        "board_name": "M5Stack Cardputer ADV",
-        "chip": "esp32s3",
-        "width": 240,
-        "height": 135,
-        "controller": "ST7789V2",
-        "color_mode": "rgb565",
-        "shape": "rect",
-        "psram": False,
-        "input": {"keyboard": True, "touch": False, "encoder": False, "trackball": False, "buttons": 1, "single_btn": False},
-    },
-    "m5stack_core2": {
-        "board_name": "M5Stack Core2",
-        "chip": "esp32",
-        "width": 320,
-        "height": 240,
-        "controller": "ILI9342C",
-        "color_mode": "rgb565",
-        "shape": "rect",
-        "psram": True,
-        "input": {"keyboard": False, "touch": True, "encoder": False, "trackball": False, "buttons": 0, "single_btn": False},
-    },
-    "m5stack_dial": {
-        "board_name": "M5Stack Dial",
-        "chip": "esp32s3",
-        "width": 240,
-        "height": 240,
-        "controller": "GC9A01",
-        "color_mode": "rgb565",
-        "shape": "round",
-        "psram": False,
-        "input": {"keyboard": False, "touch": True, "encoder": True, "trackball": False, "buttons": 1, "single_btn": False},
-    },
-    "m5stack_atoms3": {
-        "board_name": "M5Stack AtomS3",
-        "chip": "esp32s3",
-        "width": 128,
-        "height": 128,
-        "controller": "GC9107",
-        "color_mode": "rgb565",
-        "shape": "rect",
-        "psram": False,
-        "input": {"keyboard": False, "touch": False, "encoder": False, "trackball": False, "buttons": 1, "single_btn": True},
-    },
-    "m5stack_stickc_plus2": {
-        "board_name": "M5Stack StickC Plus2",
-        "chip": "esp32",
-        "width": 135,
-        "height": 240,
-        "controller": "ST7789V2",
-        "color_mode": "rgb565",
-        "shape": "rect",
-        "psram": True,
-        "input": {"keyboard": False, "touch": False, "encoder": False, "trackball": False, "buttons": 3, "single_btn": False},
-    },
-    "heltec_wifi_lora_32_v3": {
-        "board_name": "Heltec WiFi LoRa 32 V3",
-        "chip": "esp32s3",
-        "width": 128,
-        "height": 64,
-        "controller": "SSD1306",
-        "color_mode": "mono",
-        "shape": "rect",
-        "psram": False,
-        "input": {"keyboard": False, "touch": False, "encoder": False, "trackball": False, "buttons": 1, "single_btn": True},
-    },
-    "generic_esp32c3_oled_042": {
-        "board_name": "ESP32-C3 0.42 OLED",
-        "chip": "esp32c3",
-        "width": 72,
-        "height": 40,
-        "controller": "SSD1306",
-        "color_mode": "mono",
-        "shape": "rect",
-        "psram": False,
-        "input": {"keyboard": False, "touch": False, "encoder": False, "trackball": False, "buttons": 1, "single_btn": True},
-    },
-    "m5stack_nanoc6": {
-        "board_name": "M5Stack NanoC6 (Headless)",
-        "chip": "esp32c6",
-        "width": 0,
-        "height": 0,
-        "controller": "NONE",
-        "color_mode": "none",
-        "shape": "rect",
-        "psram": False,
-        "input": {"keyboard": False, "touch": False, "encoder": False, "trackball": False, "buttons": 1, "single_btn": True},
-    },
-}
+from pylotos_sim.boards import BOARD_PRESETS
+from pylotos_sim.font8x8 import draw_char_8x8
+
+
+def _png_chunk(chunk_type: bytes, payload: bytes) -> bytes:
+    crc = zlib.crc32(payload, zlib.crc32(chunk_type)) & 0xFFFFFFFF
+    return struct.pack(">I", len(payload)) + chunk_type + payload + struct.pack(">I", crc)
+
+
+def encode_png(width: int, height: int, rgb24: bytes) -> bytes:
+    """Encode an RGB888 buffer into a valid standard PNG byte stream (pure stdlib)."""
+    row_bytes = width * 3
+    raw = bytearray((row_bytes + 1) * height)
+    dst = 0
+    for y in range(height):
+        raw[dst] = 0
+        dst += 1
+        src = y * row_bytes
+        raw[dst : dst + row_bytes] = rgb24[src : src + row_bytes]
+        dst += row_bytes
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0)
+    idat = zlib.compress(bytes(raw), level=6)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"IDAT", idat)
+        + _png_chunk(b"IEND", b"")
+    )
 
 
 class SimFrameBuffer:
@@ -154,13 +94,31 @@ class SimFrameBuffer:
     def vline(self, x: int, y: int, h: int, c: int) -> None:
         self.fill_rect(x, y, 1, h, c)
 
+    def line(self, x0: int, y0: int, x1: int, y1: int, c: int) -> None:
+        x0, y0, x1, y1 = int(x0), int(y0), int(x1), int(y1)
+        dx = abs(x1 - x0)
+        dy = -abs(y1 - y0)
+        sx = 1 if x0 < x1 else -1
+        sy = 1 if y0 < y1 else -1
+        err = dx + dy
+        while True:
+            self._set_px(x0, y0, c)
+            if x0 == x1 and y0 == y1:
+                break
+            e2 = 2 * err
+            if e2 >= dy:
+                err += dy
+                x0 += sx
+            if e2 <= dx:
+                err += dx
+                y0 += sy
+
     def text(self, s: str, x: int, y: int, c: int = 0xFFFF) -> None:
-        self.text_calls.append((str(s), int(x), int(y), int(c)))
-        # Draw a minimal 6x6 block glyph signature so pixel checks & screenshots see crisp text
-        for ci, ch in enumerate(str(s)):
-            if ch != " ":
-                gx = int(x) + ci * 8
-                self.fill_rect(gx + 1, int(y) + 1, 5, 6, c)
+        txt = str(s)
+        ix, iy, ic = int(x), int(y), int(c)
+        self.text_calls.append((txt, ix, iy, ic))
+        for ci, ch in enumerate(txt):
+            draw_char_8x8(self._set_px, ch, ix + ci * 8, iy, ic)
 
 
 @dataclass
@@ -174,6 +132,8 @@ class SimEnvironment:
     blits: list[tuple[int, int, int, int]] = field(default_factory=list)
     beeps: list[tuple[int, int, int]] = field(default_factory=list)
     published_ui: list[tuple[int, bytes]] = field(default_factory=list)
+    backlight: int = 85
+    display_sleeping: bool = False
 
     def __post_init__(self) -> None:
         w = int(self.preset["width"])
@@ -193,6 +153,54 @@ class SimEnvironment:
         b5 = px & 0x1F
         return (r5 * 2 + g6 + b5 * 2) > 56
 
+    def to_rgb24(self, *, apply_mono: bool = True, apply_round_mask: bool = True) -> bytes:
+        """Convert the simulated RGB565 screen buffer into RGB888 matching physical hardware."""
+        w = int(self.preset["width"])
+        h = int(self.preset["height"])
+        if w <= 0 or h <= 0:
+            return b""
+        is_mono = apply_mono and self.preset.get("color_mode") == "mono"
+        is_round = apply_round_mask and self.preset.get("shape") == "round"
+        cx = w / 2.0
+        cy = h / 2.0
+        r2 = (min(w, h) / 2.0) ** 2
+
+        out = bytearray(w * h * 3)
+        scr = self.screen
+        for y in range(h):
+            dy2 = (y + 0.5 - cy) ** 2 if is_round else 0.0
+            row_px = y * w
+            for x in range(w):
+                dst = (row_px + x) * 3
+                if is_round and ((x + 0.5 - cx) ** 2 + dy2) > r2:
+                    continue  # black mask outside circular GC9A01 glass
+                off = (row_px + x) * 2
+                px = scr[off] | (scr[off + 1] << 8)
+                r5 = (px >> 11) & 0x1F
+                g6 = (px >> 5) & 0x3F
+                b5 = px & 0x1F
+                if is_mono:
+                    if (r5 * 2 + g6 + b5 * 2) > 56:
+                        # Crisp cyan-white SSD1306 OLED phosphor
+                        out[dst] = 224
+                        out[dst + 1] = 247
+                        out[dst + 2] = 255
+                else:
+                    out[dst] = (r5 << 3) | (r5 >> 2)
+                    out[dst + 1] = (g6 << 2) | (g6 >> 4)
+                    out[dst + 2] = (b5 << 3) | (b5 >> 2)
+        return bytes(out)
+
+    def to_png(self, *, apply_mono: bool = True, apply_round_mask: bool = True) -> bytes:
+        """Export the live simulated display framebuffer as a valid PNG byte string."""
+        w = int(self.preset["width"])
+        h = int(self.preset["height"])
+        if w <= 0 or h <= 0:
+            # Render a clean 240x80 headless status placeholder PNG
+            bg = bytes((11, 17, 32)) * (240 * 80)
+            return encode_png(240, 80, bg)
+        return encode_png(w, h, self.to_rgb24(apply_mono=apply_mono, apply_round_mask=apply_round_mask))
+
     def push_key(self, code: int, ch: str = "") -> None:
         self.input_queue.append((1, code, ch, 0, 0, 0))
 
@@ -210,14 +218,14 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
     w = int(preset["width"])
     h = int(preset["height"])
     inp = dict(preset["input"])
-    caps = ["wifi", "ble"]
-    if w > 0 and h > 0:
+    caps = list(preset.get("caps") or ["wifi", "ble"])
+    if w > 0 and h > 0 and "display" not in caps:
         caps.append("display")
-    if preset.get("psram"):
+    if preset.get("psram") and "psram" not in caps:
         caps.append("psram")
-    if inp.get("keyboard"):
+    if inp.get("keyboard") and "keyboard" not in caps:
         caps.append("keyboard")
-    if inp.get("touch"):
+    if inp.get("touch") and "touch" not in caps:
         caps.append("touch")
 
     hal_mod = types.ModuleType("hal")
@@ -250,11 +258,21 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
 
     hal_mod.display_blit = _blit
     hal_mod.display_fill = lambda _c: None
-    hal_mod.display_backlight = lambda _p: None
+    hal_mod.display_backlight = lambda pct: setattr(env, "backlight", int(pct))
+    hal_mod.display_sleep = lambda en=True: (setattr(env, "display_sleeping", bool(en)) or True)
     hal_mod.input_poll = lambda: env.input_queue.pop(0) if env.input_queue else None
     hal_mod.boot_btn_pressed = lambda: False
     hal_mod.beep = lambda f=880, ms=45, v=40: env.beeps.append((f, ms, v))
     hal_mod.power_status = lambda: {"present": True, "battery_mv": 4050, "battery_pct": 88, "charging": False}
+    hal_mod.mem_info = lambda: {
+        "heap_free_bytes": 196 * 1024,
+        "heap_min_free_bytes": 160 * 1024,
+        "psram_free_bytes": (6 * 1024 * 1024) if preset.get("psram") else 0,
+    }
+    hal_mod.describe = lambda: {**hal_mod.board_info(), "display": hal_mod.display_info(), "memory": hal_mod.mem_info()}
+    hal_mod.pm_configure = lambda max_mhz=240, min_mhz=80, light_sleep=False: True
+    hal_mod.pm_locks = lambda: {"enabled": True, "locks": []}
+    hal_mod.coredump_info = lambda: {"enabled": False, "present": False, "size": 0}
 
     fb_mod = types.ModuleType("framebuf")
     fb_mod.RGB565 = 1

@@ -25,7 +25,7 @@ def _prof(cv):
     return p if p is not None else DisplayProfile.detect()
 
 
-def draw_status_bar(cv, title="PylotOS"):
+def draw_status_bar(cv, title="PylotOS", icon="", badge_count=0):
     """Draw the top status bar respecting round-display chord margins and 1-bit OLED contrast."""
     prof = _prof(cv)
     pal = prof.palette
@@ -42,6 +42,8 @@ def draw_status_bar(cv, title="PylotOS"):
         return bar_h
 
     right_parts = []
+    if badge_count and int(badge_count) > 0:
+        right_parts.append("!{}".format(int(badge_count)))
     wf = wifi.status() if wifi is not None else {}
     if wf.get("connected"):
         right_parts.append("WF")
@@ -62,13 +64,22 @@ def draw_status_bar(cv, title="PylotOS"):
     right_px = len(right_str) * 8
     if right_str and (right_x - left_x) >= 112:
         rx = right_x - right_px
-        col = pal["ok"] if wf.get("connected") else pal["gold_hi"]
+        col = pal["warn"] if (badge_count and int(badge_count) > 0) else (
+            pal["ok"] if wf.get("connected") else pal["gold_hi"]
+        )
         cv.text(right_str, rx, ty, col)
     else:
         rx = right_x
 
-    avail_chars = max(4, (rx - left_x - 4) // 8)
-    cv.text(title, left_x, ty, pal["accent"], max_chars=avail_chars)
+    title_x = left_x
+    if icon and hasattr(cv, "icon") and bar_h >= 12 and (rx - left_x) >= 64:
+        isz = 10 if bar_h < 16 else 12
+        iy = max(0, (bar_h - 1 - isz) // 2)
+        if cv.icon(icon, title_x, iy, pal["accent"], size=isz):
+            title_x += isz + 3
+
+    avail_chars = max(4, (rx - title_x - 4) // 8)
+    cv.text(title, title_x, ty, pal["accent"], max_chars=avail_chars)
     return bar_h
 
 
