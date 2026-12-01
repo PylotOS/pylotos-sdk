@@ -54,16 +54,52 @@ EXAMPLE_CARDS = (
         "Typed pylotos.events PubSub bus, background services status, Asymmetric OTA & heap monitor.",
     ),
     (
+        "background_env_service.py",
+        "Background Service Daemon",
+        "m5stack_atoms3",
+        "Dual-mode /apps/services/ SERVICE_MANIFEST daemon + foreground live CO2/Lux telemetry preview.",
+    ),
+    (
+        "app_config_and_policy_demo.py",
+        "App Config, Policy & Quota",
+        "m5stack_core2",
+        "3-layer per-device app_config, runtime policy gate (ALLOW/ASK/DENY) & VFS storage quota check.",
+    ),
+    (
+        "ota_and_coredump_diagnostics.py",
+        "Asym-OTA & CoreDump Diag",
+        "m5stack_cardputer_adv",
+        "Asymmetric Recovery-OTA (asym-v1) status, confirm_boot() & 0x13000 Flash ELF CoreDump inspector.",
+    ),
+    (
+        "power_sleep_and_ulp_monitor.py",
+        "esp_pm Sleep & ULP Monitor",
+        "m5stack_stickc_plus2",
+        "Dynamic Frequency Scaling, Tickless Light Sleep, smooth backlight dim & ULP shared RTC RAM.",
+    ),
+    (
         "lora_mesh_messenger.py",
         "LoRa SX1262 Zero-Copy Mesh",
         "lilygo_t_deck",
         "hal.rf SX1262 + Cap LoRa attach, EU868 1% duty-cycle budget, replay-protected MIC framing & recv_into.",
     ),
     (
+        "subghz_cc1101_and_overlays.py",
+        "Sub-GHz CC1101 & Overlays",
+        "lilygo_t_embed",
+        "Declarative hardware overlays (Cap LoRa-1262, Grove units) & pin-guarded CC1101 Sub-GHz transceiver.",
+    ),
+    (
         "espnow_swarm_radar.py",
         "ESP-NOW P2P Swarm Radar",
         "m5stack_nanoc6",
         "Connectionless 2.4 GHz peer broadcast/unicast, zero-copy recv_into, binary telemetry & RSSI Sparkline.",
+    ),
+    (
+        "c6_wifi6_twt_and_802154.py",
+        "C6 Wi-Fi 6 iTWT & 802.15.4",
+        "waveshare_esp32c6_lcd_147",
+        "ESP32-C6 triple-radio 2.4 GHz esp_coex, Wi-Fi 6 iTWT, NimBLE Coded PHY (S=8) & raw IEEE 802.15.4.",
     ),
     (
         "nfc_badge_scanner.py",
@@ -82,6 +118,18 @@ EXAMPLE_CARDS = (
         "Core 0 DMA Audio, ULP & CAN",
         "m5stack_cores3",
         "16 kHz PCM sine synthesizer on Core 0 I2S DMA, ULP shared RTC memory & CAN 2.0B / TWAI loopback.",
+    ),
+    (
+        "mqtt_home_assistant_dashboard.py",
+        "MQTT + Home Assistant",
+        "m5stack_dial",
+        "Zero-dependency async MQTT 3.1.1 client with automatic Home Assistant sensor discovery from hal.describe().",
+    ),
+    (
+        "modbus_plc_and_can_gateway.py",
+        "Modbus RTU/TCP & CAN PLC",
+        "m5stack_core2",
+        "Industrial Modbus RTU CRC-16 frame builder/verifier & 500 kbps CAN 2.0B / TWAI PDO gateway.",
     ),
 )
 
@@ -329,7 +377,7 @@ def render_navbar(root_prefix: str, active_nav: str) -> str:
     <nav class="nav-links" aria-label="Primary Navigation">
       <a href="{root_prefix}docs/Getting-Started.html">Quickstart</a>
       <a href="{root_prefix}docs/Home.html"{docs_cls}>Tutorials &amp; Docs</a>
-      <a href="{root_prefix}examples/index.html"{ex_cls}>Examples (8)</a>
+      <a href="{root_prefix}examples/index.html"{ex_cls}>Examples (16)</a>
       <a href="{root_prefix}docs/API-Reference.html">API Reference</a>
       <a href="https://pylotos.org/flash/" target="_blank" rel="noopener noreferrer">Web Flasher</a>
       <a href="https://pylotos.org/" target="_blank" rel="noopener noreferrer">pylotos.org</a>
@@ -425,7 +473,7 @@ def build_landing_page() -> str:
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="./docs/Getting-Started.html">&#9889; SDK Quickstart &rarr;</a>
-          <a class="btn btn-gold" href="./examples/index.html">&#128187; 8 Runnable Examples</a>
+          <a class="btn btn-gold" href="./examples/index.html">&#128187; 16 Runnable Examples</a>
           <a class="btn btn-secondary" href="./docs/Tutorial-Wireless-C-HAL-and-Zero-Copy.html">Wireless C HAL Guide</a>
           <a class="btn btn-secondary" href="./docs/API-Reference.html">API Reference</a>
         </div>
@@ -494,7 +542,7 @@ def build_landing_page() -> str:
     <div class="container">
       <div class="section-header">
         <span class="eyebrow">Ready-to-Run Code</span>
-        <h2 class="section-title">8 Official MicroPython &amp; Simulator Examples</h2>
+        <h2 class="section-title">16 Official MicroPython &amp; Simulator Examples</h2>
         <p class="section-lead">
           Every example runs unmodified in <code>pylotos-sim</code> on your workstation and under <code>/apps/</code> on real ESP32 hardware.
         </p>
@@ -544,8 +592,8 @@ def build_landing_page() -> str:
 def build_examples_page() -> str:
     """Build interactive `examples/index.html` with full source code & copy buttons."""
     head = render_head(
-        "Runnable Examples — PylotOS Developer SDK",
-        "8 complete MicroPython & pylotos-sim example programs covering adaptive UI, themes, EventBus, LoRa SX1262, ESP-NOW, NFC/NDEF, RMT IR, GNSS, DMA Audio, ULP & CAN.",
+        "Runnable Examples (16) — PylotOS Developer SDK",
+        "16 complete MicroPython & pylotos-sim example programs covering adaptive UI, themes, EventBus, services, policy, Asym-OTA, esp_pm, LoRa SX1262, CC1101, overlays, ESP-NOW, Wi-Fi 6 iTWT, 802.15.4, NFC/NDEF, RMT IR, GNSS, DMA Audio, ULP, MQTT-HA, Modbus & CAN.",
         "../",
     )
     navbar = render_navbar("../", "examples")
@@ -585,7 +633,7 @@ def build_examples_page() -> str:
   <div class="container">
     <div class="section-header">
       <span class="eyebrow">Runnable MicroPython Examples</span>
-      <h1 class="section-title">SDK Example Programs (8 Complete Apps)</h1>
+      <h1 class="section-title">SDK Example Programs (16 Complete Apps)</h1>
       <p class="section-lead">
         100% MicroPython-compatible scripts tested in CI. Run locally with <code>pylotos-sim</code> or deploy straight to <code>/apps/</code> via <a href="https://pylotos.org/apps/" target="_blank" rel="noopener noreferrer">App Studio</a> or the LAN AI MCP Bridge.
       </p>

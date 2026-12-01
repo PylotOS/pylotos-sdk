@@ -270,9 +270,23 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
         "psram_free_bytes": (6 * 1024 * 1024) if preset.get("psram") else 0,
     }
     hal_mod.describe = lambda: {**hal_mod.board_info(), "display": hal_mod.display_info(), "memory": hal_mod.mem_info()}
-    hal_mod.pm_configure = lambda max_mhz=240, min_mhz=80, light_sleep=False: True
-    hal_mod.pm_locks = lambda: {"enabled": True, "locks": []}
-    hal_mod.coredump_info = lambda: {"enabled": False, "present": False, "size": 0}
+    hal_mod.pm_configure = lambda max_mhz=240, min_mhz=80, light_sleep=False: {
+        "max_mhz": int(max_mhz or 240),
+        "min_mhz": int(min_mhz or 80),
+        "light_sleep": bool(light_sleep),
+    }
+    hal_mod.pm_locks = lambda dump=False: {"enabled": True, "locks": []}
+    hal_mod.light_sleep = lambda ms=100: int(ms)
+    hal_mod.deep_sleep = lambda ms=0: None
+    hal_mod.vibrate = lambda pct=50, duration_ms=40: True
+    hal_mod.coredump_info = lambda: {"enabled": True, "present": False, "size": 0, "format": "elf"}
+    hal_mod.coredump_read = lambda offset=0, length=64: b""
+    hal_mod.coredump_erase = lambda: True
+    hal_mod.sd_init = lambda freq_khz=16000: {"mounted": True, "size_mb": 16384}
+    hal_mod.sd_info = lambda: {"present": "sdcard" in caps, "mounted": "sdcard" in caps, "size_mb": 16384}
+    hal_mod.mdns_start = lambda hostname, instance_name=None, services=None: True
+    hal_mod.mdns_stop = lambda: True
+    hal_mod.i2c_scan = lambda port=0: [0x28, 0x38, 0x51] if port == 0 else [0x43]
 
     # Phase 4 Wireless / Audio / ULP / CAN loopback mocks for desktop app development
     sim_w = {
@@ -607,6 +621,133 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
 
         svc_mod.services = _SimServiceMgr()  # type: ignore[attr-defined]
         sys.modules["pylotos.services"] = svc_mod
+
+    if "pylotos.app_config" not in sys.modules:
+        ac_mod = types.ModuleType("pylotos.app_config")
+        ac_store: dict[str, dict[str, Any]] = {}
+
+        def _ac_load(defaults: dict[str, Any] | None = None, app_name: str | None = None) -> dict[str, Any]:
+            base = dict(defaults or {})
+            base.update(ac_store.get(app_name or "default", {}))
+            return base
+
+        def _ac_save(data: dict[str, Any], app_name: str | None = None) -> dict[str, Any]:
+            ac_store[app_name or "default"] = dict(data)
+            return dict(data)
+
+        ac_mod.load = _ac_load  # type: ignore[attr-defined]
+        ac_mod.save = _ac_save  # type: ignore[attr-defined]
+        sys.modules["pylotos.app_config"] = ac_mod
+
+    if "pylotos.policy" not in sys.modules:
+        pol_mod = types.ModuleType("pylotos.policy")
+        pol_mod.ALLOW = "allow"  # type: ignore[attr-defined]
+        pol_mod.ASK = "ask"  # type: ignore[attr-defined]
+        pol_mod.DENY = "deny"  # type: ignore[attr-defined]
+
+        def _pol_eval(action: str, target: str | None = None, source: str = "lan") -> tuple[str, str]:
+            t = str(target or "").lower()
+            if source != "local" and any(t.endswith(s) for s in ("_pass", "_key", "_token", "_secret", "_pin")):
+                return ("deny", "protected credential cannot be read remotely")
+            if source == "local" or action in ("board.describe", "sys.mem", "apps.list", "ota.info"):
+                return ("allow", "read-only or local action")
+            return ("ask", "on-device confirmation required")
+
+        pol_mod.evaluate = _pol_eval  # type: ignore[attr-defined]
+        sys.modules["pylotos.policy"] = pol_mod
+
+    if "pylotos.overlays" not in sys.modules:
+        ov_mod = types.ModuleType("pylotos.overlays")
+        builtin_ov = {
+            "cardputer_adv_cap_lora1262": {
+                "id": "cardputer_adv_cap_lora1262",
+                "name": "Cardputer ADV Cap LoRa-1262",
+                "subsystem": "rf",
+                "driver": "sx1262",
+                "port": "ext_cap",
+            },
+            "grove_nfc_ws1850s": {
+                "id": "grove_nfc_ws1850s",
+                "name": "M5Stack RFID2 Unit (WS1850S)",
+                "subsystem": "nfc",
+                "driver": "ws1850s",
+                "port": "grove_a",
+            },
+            "grove_gnss_uart": {
+                "id": "grove_gnss_uart",
+                "name": "Grove GPS/GNSS Unit",
+                "subsystem": "gnss",
+                "driver": "uart_gnss",
+                "port": "grove_a",
+            },
+        }
+        ov_mod.BUILTIN_OVERLAYS = builtin_ov  # type: ignore[attr-defined]
+        ov_mod.load_overlays = lambda base_dir=None: dict(builtin_ov)  # type: ignore[attr-defined]
+        ov_mod.apply_overlay = lambda oid, base_dir=None, persist=False: dict(builtin_ov.get(oid, {"id": oid}))  # type: ignore[attr-defined]
+        ov_mod.remove_overlay = lambda oid: True  # type: ignore[attr-defined]
+        sys.modules["pylotos.overlays"] = ov_mod
+
+    if "pylotos.app_store" not in sys.modules:
+        st_mod = types.ModuleType("pylotos.app_store")
+        st_mod.vfs_stats = lambda: {"total_bytes": 4194304, "free_bytes": 3670016, "used_bytes": 524288}  # type: ignore[attr-defined]
+        st_mod.check_quota = lambda extra_bytes=0, quota_kb=512: {  # type: ignore[attr-defined]
+            "ok": True,
+            "used_bytes": 32768,
+            "limit_bytes": int(quota_kb or 512) * 1024,
+        }
+        sys.modules["pylotos.app_store"] = st_mod
+
+    if "pylotos.mqtt_ha" not in sys.modules:
+        mq_mod = types.ModuleType("pylotos.mqtt_ha")
+        mq_mod.build_ha_discovery_messages = lambda node_id=None, prefix="homeassistant": [  # type: ignore[attr-defined]
+            (f"{prefix}/sensor/pylotos_{node_id or board_id}/heap_free/config", '{"name":"Heap Free"}'),
+            (f"{prefix}/sensor/pylotos_{node_id or board_id}/uptime_s/config", '{"name":"Uptime"}'),
+        ]
+
+        class _SimMqttHa:
+            def __init__(self, host: str = "192.168.1.10", port: int = 1883, **kw: Any) -> None:
+                self.host = host
+                self.port = port
+                self.node_id = kw.get("node_id") or board_id
+                self.connected = False
+
+            async def connect(self) -> bool:
+                self.connected = True
+                return True
+
+            async def publish_discovery(self) -> int:
+                return 2
+
+            async def publish(self, topic: str, payload: Any, retain: bool = False) -> None:
+                _ = (topic, payload, retain)
+
+            async def close(self) -> None:
+                self.connected = False
+
+        mq_mod.MqttHaService = _SimMqttHa  # type: ignore[attr-defined]
+        sys.modules["pylotos.mqtt_ha"] = mq_mod
+
+    if "pylotos.modbus" not in sys.modules:
+        import struct as _struct
+
+        mb_mod = types.ModuleType("pylotos.modbus")
+
+        def _crc16(data: bytes) -> int:
+            crc = 0xFFFF
+            for b in data:
+                crc ^= b
+                for _ in range(8):
+                    crc = ((crc >> 1) ^ 0xA001) if (crc & 1) else (crc >> 1)
+            return crc & 0xFFFF
+
+        def _rtu_frame(uid: int, fc: int, pdu: bytes) -> bytes:
+            body = bytes((uid & 0xFF, fc & 0xFF)) + bytes(pdu)
+            return body + _struct.pack("<H", _crc16(body))
+
+        mb_mod.modbus_crc16 = _crc16  # type: ignore[attr-defined]
+        mb_mod.build_read_holding_pdu = lambda addr, cnt: _struct.pack(">HH", addr & 0xFFFF, cnt & 0xFFFF)  # type: ignore[attr-defined]
+        mb_mod.build_rtu_frame = _rtu_frame  # type: ignore[attr-defined]
+        sys.modules["pylotos.modbus"] = mb_mod
 
     # Keep already-imported `pylotos.*` runtime modules pointed at the active simulated `hal`
     for mname, mod in list(sys.modules.items()):

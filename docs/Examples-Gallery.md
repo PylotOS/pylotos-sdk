@@ -1,83 +1,24 @@
-# Runnable Examples Gallery (`examples/`)
+# Runnable Examples Gallery (`examples/` — 16 Complete Apps)
 
-All **8 official SDK example programs** are 100% MicroPython-compatible, tested in CI across `pylotos-sim`, and ready to copy directly onto any PylotOS board under `/apps/`.
+All **16 official SDK example programs** are 100% MicroPython-compatible, tested in CI across `pylotos-sim`, and ready to copy directly onto any PylotOS board under `/apps/` (or `/apps/services/` for background daemons).
 
----
+| # | Example Script | Subsystem / Phase Covered | Recommended `--board` |
+| :-: | :--- | :--- | :--- |
+| 1 | [`smart_thermostat.py`](../examples/smart_thermostat.py) | Adaptive 8-display UI (`State`, `Gauge`, `Sparkline`, `Slider`) | `m5stack_dial` |
+| 2 | [`hmi_themes_and_alerts.py`](../examples/hmi_themes_and_alerts.py) | Phase 3A: `ThemeManager`, `NotificationManager`, RLE fonts & 20 icons | `m5stack_core2` |
+| 3 | [`pubsub_service_monitor.py`](../examples/pubsub_service_monitor.py) | Phase 3B: OS `EventBus` PubSub, `services`, `sys_ota` & heap monitor | `m5stack_cardputer_adv` |
+| 4 | [`background_env_service.py`](../examples/background_env_service.py) | Phase 3B: Declarative `/apps/services/` `SERVICE_MANIFEST` daemon + UI | `m5stack_atoms3` |
+| 5 | [`app_config_and_policy_demo.py`](../examples/app_config_and_policy_demo.py) | Phase 2A/3B: 3-layer `app_config`, `policy` (`ALLOW`/`ASK`/`DENY`) & VFS quota | `m5stack_core2` |
+| 6 | [`ota_and_coredump_diagnostics.py`](../examples/ota_and_coredump_diagnostics.py) | Phase 1/2A: Asymmetric Recovery-OTA (`asym-v1`) & `0x13000` ELF CoreDump | `m5stack_cardputer_adv` |
+| 7 | [`power_sleep_and_ulp_monitor.py`](../examples/power_sleep_and_ulp_monitor.py) | Phase 2B/4B: `esp_pm` Tickless Light Sleep, backlight & ULP RTC RAM | `m5stack_stickc_plus2` |
+| 8 | [`lora_mesh_messenger.py`](../examples/lora_mesh_messenger.py) | Phase 4W-1: `hal.rf` `SX1262` LoRa, `EU868` 1% duty-cycle & MIC replay guard | `lilygo_t_deck` |
+| 9 | [`subghz_cc1101_and_overlays.py`](../examples/subghz_cc1101_and_overlays.py) | Phase 4W-2: Hardware `overlays` (`Cap LoRa-1262`) & `CC1101` Sub-GHz | `lilygo_t_embed` |
+| 10 | [`espnow_swarm_radar.py`](../examples/espnow_swarm_radar.py) | Phase 4W-1: `hal.espnow` P2P zero-copy swarm telemetry & RSSI `Sparkline` | `m5stack_nanoc6` |
+| 11 | [`c6_wifi6_twt_and_802154.py`](../examples/c6_wifi6_twt_and_802154.py) | Phase 2B/4W-2: ESP32-C6 Wi-Fi 6 `iTWT`, NimBLE Coded PHY & `IEEE 802.15.4` | `waveshare_esp32c6_lcd_147` |
+| 12 | [`nfc_badge_scanner.py`](../examples/nfc_badge_scanner.py) | Phase 4W-1/2: `hal.nfc` (`WS1850S`/`PN532`) UID scan + NDEF decoder | `m5stack_dial` |
+| 13 | [`ir_universal_remote.py`](../examples/ir_universal_remote.py) | Phase 4W-1/2: ESP-IDF RMT v2 `38 kHz` NEC remote + fixed-point `hal.gnss` | `m5stack_cardputer_adv` |
+| 14 | [`audio_synth_and_industrial.py`](../examples/audio_synth_and_industrial.py) | Phase 4B/4C: Core 0 DMA I2S PCM synthesizer, ULP & CAN/TWAI loopback | `m5stack_cores3` |
+| 15 | [`mqtt_home_assistant_dashboard.py`](../examples/mqtt_home_assistant_dashboard.py) | Phase 4C: Zero-dep async MQTT 3.1.1 + Home Assistant Auto-Discovery | `m5stack_dial` |
+| 16 | [`modbus_plc_and_can_gateway.py`](../examples/modbus_plc_and_can_gateway.py) | Phase 4C: Industrial Modbus RTU (`CRC-16`) & CAN 2.0B / TWAI gateway | `m5stack_core2` |
 
-## 1. Smart Thermostat (`examples/smart_thermostat.py`)
-- **Focus:** Reactive `ui.State`, `Grid`, `Metric`, `Gauge`, `Sparkline`, `Switch`, `Slider`, `Select`, `TextField`, `@app.every(2000)`.
-- **Try it:**
-  ```bash
-  pylotos-sim examples/smart_thermostat.py --board m5stack_dial --port 8080
-  ```
-- **Source:** [`examples/smart_thermostat.py`](../examples/smart_thermostat.py)
-
----
-
-## 2. HMI Themes, Alerts, RLE Fonts & Icons (`examples/hmi_themes_and_alerts.py`)
-- **Focus:** Live `ThemeManager` (`dark`, `light`, `high_contrast`), priority-preempting `NotificationManager` (`info`/`ok`/`warn`/`err`), proportional RLE font presets (`sm`/`md`/`lg`/`xl`), and 20 semantic `16×16`/`24×24` icons inside `CanvasBox`.
-- **Try it:**
-  ```bash
-  pylotos-sim examples/hmi_themes_and_alerts.py --board m5stack_core2 --port 8080
-  ```
-- **Source:** [`examples/hmi_themes_and_alerts.py`](../examples/hmi_themes_and_alerts.py)
-
----
-
-## 3. OS EventBus, Services & Asymmetric OTA Monitor (`examples/pubsub_service_monitor.py`)
-- **Focus:** Subscribing and publishing on `pylotos.events`, inspecting `pylotos.services`, checking `sys_ota.status()` (`asym-v1`), and monitoring live heap headroom (`hal.mem_info()`).
-- **Try it:**
-  ```bash
-  pylotos-sim examples/pubsub_service_monitor.py --board m5stack_cardputer_adv --port 8080
-  ```
-- **Source:** [`examples/pubsub_service_monitor.py`](../examples/pubsub_service_monitor.py)
-
----
-
-## 4. LoRa SX1262 Zero-Copy Mesh Messenger (`examples/lora_mesh_messenger.py`)
-- **Focus:** `hal.rf` (`SX1262` onboard or `ext_cap` Cap LoRa-1262 `attach`), `EU868` 1% duty-cycle budget (`hal.rf.duty_info()`), `pack_frame`/`unpack_frame` replay-protected MIC framing, and zero-copy `hal.rf.recv_into()`.
-- **Try it:**
-  ```bash
-  pylotos-sim examples/lora_mesh_messenger.py --board lilygo_t_deck --port 8080
-  ```
-- **Source:** [`examples/lora_mesh_messenger.py`](../examples/lora_mesh_messenger.py)
-
----
-
-## 5. ESP-NOW Zero-Copy Swarm Radar (`examples/espnow_swarm_radar.py`)
-- **Focus:** Connectionless 2.4 GHz `hal.espnow` broadcast/unicast telemetry, zero-copy `recv_into(buf, meta)`, binary struct payloads, and live link-RSSI `Sparkline`.
-- **Try it:**
-  ```bash
-  pylotos-sim examples/espnow_swarm_radar.py --board m5stack_nanoc6 --port 8080
-  ```
-- **Source:** [`examples/espnow_swarm_radar.py`](../examples/espnow_swarm_radar.py)
-
----
-
-## 6. NFC / RFID Badge & NDEF Scanner (`examples/nfc_badge_scanner.py`)
-- **Focus:** Round `240×240` **M5Stack Dial** (`WS1850S @ 0x28`) & Grove RFID2 / PN532 ISO14443A UID polling (`poll_tag_into`), block 4 read, pure-Python NDEF URI/Text decoding (`decode_ndef_record`), and interactive simulated card tap.
-- **Try it:**
-  ```bash
-  pylotos-sim examples/nfc_badge_scanner.py --board m5stack_dial --port 8080
-  ```
-- **Source:** [`examples/nfc_badge_scanner.py`](../examples/nfc_badge_scanner.py)
-
----
-
-## 7. Hardware RMT v2 IR Universal Remote & GNSS Companion (`examples/ir_universal_remote.py`)
-- **Focus:** `38 kHz` hardware-carrier NEC IR transmit (`hal.ir.tx_nec`) + streaming C NMEA/UBX fixed-point `lat_e7`/`lon_e7` GNSS viewer (`hal.gnss.poll()`).
-- **Try it:**
-  ```bash
-  pylotos-sim examples/ir_universal_remote.py --board m5stack_cardputer_adv --port 8080
-  ```
-- **Source:** [`examples/ir_universal_remote.py`](../examples/ir_universal_remote.py)
-
----
-
-## 8. Core 0 DMA Audio Synth, ULP & CAN Bus (`examples/audio_synth_and_industrial.py`)
-- **Focus:** Core 0 I2S 16-bit PCM sine synthesizer (`hal.audio_open`/`audio_write`), ULP shared RTC registers (`hal.ulp_write_shared`/`ulp_read_shared`), and CAN 2.0B / TWAI loopback (`hal.can_send`/`can_recv_into`).
-- **Try it:**
-  ```bash
-  pylotos-sim examples/audio_synth_and_industrial.py --board m5stack_cores3 --port 8080
-  ```
-- **Source:** [`examples/audio_synth_and_industrial.py`](../examples/audio_synth_and_industrial.py)
+Browse full source code with 1-click copy buttons on the **[Interactive Examples Page](../examples/index.html)**!

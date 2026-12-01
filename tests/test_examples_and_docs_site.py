@@ -1,4 +1,4 @@
-"""Verification suite for all runnable SDK examples, .pyi stubs, and sdk.pylotos.org site builder."""
+"""Verification suite for all 16 runnable SDK examples, .pyi stubs, and sdk.pylotos.org site builder."""
 
 from __future__ import annotations
 
@@ -24,10 +24,11 @@ def test_all_pyi_stubs_parse_cleanly() -> None:
         ast.parse(stub.read_text(encoding="utf-8"), filename=str(stub))
 
 
-def test_all_eight_examples_are_micropython_compatible_and_render_in_sim() -> None:
-    """Verify every example script avoids CPython-only constructs and renders cleanly in pylotos-sim."""
+def test_all_sixteen_examples_are_micropython_compatible_and_render_in_sim() -> None:
+    """Verify all 16 example scripts avoid CPython-only constructs and render cleanly in pylotos-sim."""
     example_files = sorted((SDK_ROOT / "examples").glob("*.py"))
-    assert len(example_files) >= 8
+    assert len(example_files) >= 16
+    assert len(EXAMPLE_CARDS) == len(example_files)
 
     board_map = {fname: board for fname, _t, board, _d in EXAMPLE_CARDS}
 
@@ -58,11 +59,11 @@ def test_all_eight_examples_are_micropython_compatible_and_render_in_sim() -> No
 
 
 def test_sdk_docs_site_builder_and_cname(tmp_path: Path) -> None:
-    """Verify tools/build_docs_site.py builds sdk.pylotos.org with CNAME, docs, and examples."""
+    """Verify tools/build_docs_site.py builds sdk.pylotos.org with CNAME, 18 docs, and 16 examples."""
     out_dir = tmp_path / "_site"
     summary = build_docs_site(out_dir)
-    assert summary["docs"] >= 9
-    assert summary["examples"] >= 8
+    assert summary["docs"] >= 18
+    assert summary["examples"] >= 16
     assert summary["boards"] == 30
 
     cname_path = out_dir / "CNAME"
@@ -77,7 +78,16 @@ def test_sdk_docs_site_builder_and_cname(tmp_path: Path) -> None:
         "Tutorial-UI-HMI-Themes-and-Fonts.html",
         "Tutorial-Simulator-and-Testing.html",
         "Tutorial-Events-Services-and-App-Store.html",
+        "Tutorial-Asymmetric-OTA-SD-and-BLE-DFU.html",
+        "Tutorial-Security-Policy-and-CoreDump.html",
+        "Tutorial-LAN-AI-MCP-Bridge-and-Skills.html",
+        "Tutorial-Power-Management-ULP-and-Onboarding.html",
         "Tutorial-Wireless-C-HAL-and-Zero-Copy.html",
+        "Tutorial-LoRa-SubGHz-and-ISM-Duty-Cycle.html",
+        "Tutorial-WiFi6-BLE-ESPNOW-and-802154.html",
+        "Tutorial-NFC-IR-and-GNSS.html",
+        "Tutorial-Audio-USB-OTG-and-Edge-AI.html",
+        "Tutorial-Smart-Home-MQTT-and-Industrial-Buses.html",
         "Tutorial-Audio-ULP-Industrial-and-OTA.html",
         "Examples-Gallery.html",
         "API-Reference.html",

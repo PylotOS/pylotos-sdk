@@ -48,17 +48,26 @@ pylotos-sim examples/nfc_badge_scanner.py --board m5stack_dial --port 8080
 
 ## Documentation & Tutorials ([sdk.pylotos.org](https://sdk.pylotos.org/))
 
-All guides are version-controlled under [`docs/`](docs/) and published automatically to **[sdk.pylotos.org](https://sdk.pylotos.org/)**:
+All **16 guides** and **16 runnable example programs** are version-controlled under [`docs/`](docs/) and [`examples/`](examples/), and published automatically to **[sdk.pylotos.org](https://sdk.pylotos.org/)**:
 
-- **[SDK Overview & Architecture](docs/Home.md)**
-- **[Getting Started & IDE Setup](docs/Getting-Started.md)**
-- **[Tutorial: Adaptive UI, Themes, RLE Fonts & Icons](docs/Tutorial-UI-HMI-Themes-and-Fonts.md)**
-- **[Tutorial: 30-Board Simulator & Pytest Loopback Harness](docs/Tutorial-Simulator-and-Testing.md)**
-- **[Tutorial: OS EventBus, Services, Policy & App Store](docs/Tutorial-Events-Services-and-App-Store.md)**
-- **[Tutorial: Wireless C HAL, Overlays & Zero-Copy](docs/Tutorial-Wireless-C-HAL-and-Zero-Copy.md)**
-- **[Tutorial: Core 0 DMA Audio, ULP, Industrial & Asym-OTA](docs/Tutorial-Audio-ULP-Industrial-and-OTA.md)**
-- **[Runnable Examples Gallery (`examples/`)](docs/Examples-Gallery.md)**
-- **[Complete SDK & C HAL API Reference](docs/API-Reference.md)**
+- **[SDK Overview & Architecture](docs/Home.md)** · **[Getting Started & IDE Setup](docs/Getting-Started.md)**
+- **UI, Simulator & OS Runtime:**
+  - [Adaptive UI, Themes, RLE Fonts & Icons (`pylotos.ui`)](docs/Tutorial-UI-HMI-Themes-and-Fonts.md)
+  - [30-Board Simulator & Pytest Loopback Harness (`pylotos-sim`)](docs/Tutorial-Simulator-and-Testing.md)
+  - [OS EventBus, Background Services & Signed App Store](docs/Tutorial-Events-Services-and-App-Store.md)
+- **OTA, Security, AI & Power:**
+  - [Asymmetric Recovery-OTA (`asym-v1`), SD Recovery & BLE DFU](docs/Tutorial-Asymmetric-OTA-SD-and-BLE-DFU.md)
+  - [Security Hardening, Runtime `policy` Gate & Crash CoreDump](docs/Tutorial-Security-Policy-and-CoreDump.md)
+  - [LAN AI MCP Bridge (15 Tools) & Autonomous Agent Skills](docs/Tutorial-LAN-AI-MCP-Bridge-and-Skills.md)
+  - [Power Management (`esp_pm`), ULP Coprocessors & Onboarding](docs/Tutorial-Power-Management-ULP-and-Onboarding.md)
+- **Wireless C HAL, Audio, USB & Industrial:**
+  - [Wireless C HAL Core & Zero-Copy `asyncio` Architecture](docs/Tutorial-Wireless-C-HAL-and-Zero-Copy.md)
+  - [LoRa (`SX1262`), `CC1101`, Overlays & `EU868` Duty-Cycle](docs/Tutorial-LoRa-SubGHz-and-ISM-Duty-Cycle.md)
+  - [Wi-Fi 6 `iTWT`, NimBLE Coded PHY, ESP-NOW & `IEEE 802.15.4`](docs/Tutorial-WiFi6-BLE-ESPNOW-and-802154.md)
+  - [13.56 MHz NFC/NDEF, Hardware RMT v2 IR & Streaming GNSS](docs/Tutorial-NFC-IR-and-GNSS.md)
+  - [Core 0 Full-Duplex DMA I2S Audio, USB OTG & Edge AI](docs/Tutorial-Audio-USB-OTG-and-Edge-AI.md)
+  - [Smart Home (`MQTT + Home Assistant`), Modbus RTU/TCP & CAN](docs/Tutorial-Smart-Home-MQTT-and-Industrial-Buses.md)
+- **[Runnable Examples Gallery (16 Apps)](docs/Examples-Gallery.md)** · **[Complete SDK & C HAL API Reference](docs/API-Reference.md)**
 
 ---
 
