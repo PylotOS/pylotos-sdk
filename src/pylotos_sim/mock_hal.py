@@ -274,6 +274,192 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
     hal_mod.pm_locks = lambda: {"enabled": True, "locks": []}
     hal_mod.coredump_info = lambda: {"enabled": False, "present": False, "size": 0}
 
+    # Phase 4 Wireless / Audio / ULP / CAN loopback mocks for desktop app development
+    sim_w = {
+        "region": "EU868",
+        "freq_hz": 868100000,
+        "power_dbm": 14,
+        "params": {"sf": 7, "bw_hz": 125000, "cr": 1},
+        "rf_queue": [],
+        "espnow_queue": [],
+        "nfc_tags": [b"\x04\xab\xcd\x12"],
+        "ir_tx": [],
+        "gnss_fix": {"valid": True, "quality": 2, "sats": 8, "lat_e7": 474979120, "lon_e7": 190402350, "alt_mm": 102000},
+        "z_queue": [],
+        "audio_open": False,
+        "audio_buf": bytearray(),
+        "ulp_shared": [0] * 16,
+        "can_queue": [],
+        "app_handles": 0,
+    }
+    env.wireless = sim_w  # type: ignore[attr-defined]
+
+    def _mk_sub(name, attrs):
+        m = types.ModuleType(name)
+        for k, v in attrs.items():
+            setattr(m, k, v)
+        return m
+
+    def _rf_send(data, _to=2000):
+        b = bytes(data)
+        sim_w["rf_queue"].append((b, -42, 9))
+        return len(b)
+
+    def _rf_recv_into(buf, meta=None):
+        if not sim_w["rf_queue"]:
+            return 0
+        pkt, rssi, snr = sim_w["rf_queue"].pop(0)
+        n = min(len(pkt), len(buf))
+        buf[:n] = pkt[:n]
+        if isinstance(meta, dict):
+            meta["rssi"] = rssi
+            meta["snr"] = snr
+        return n
+
+    def _espnow_send(mac, data):
+        b = bytes(data)
+        sim_w["espnow_queue"].append((bytes(mac), b, -38))
+        return len(b)
+
+    def _espnow_recv_into(buf, meta=None):
+        if not sim_w["espnow_queue"]:
+            return 0
+        src, pkt, rssi = sim_w["espnow_queue"].pop(0)
+        n = min(len(pkt), len(buf))
+        buf[:n] = pkt[:n]
+        if isinstance(meta, dict):
+            meta["src"] = src
+            meta["rssi"] = rssi
+        return n
+
+    def _nfc_poll_into(buf):
+        if not sim_w["nfc_tags"]:
+            return 0
+        uid = sim_w["nfc_tags"].pop(0)
+        n = min(len(uid), len(buf))
+        buf[:n] = uid[:n]
+        return n
+
+    def _rf_set_freq(hz):
+        if sim_w["region"] == "EU868" and not (863000000 <= hz <= 870000000):
+            raise OSError(1, "EU868 frequency out of band")
+        sim_w["freq_hz"] = int(hz)
+        return True
+
+    def _reset_app():
+        n = sim_w["app_handles"]
+        sim_w["app_handles"] = 0
+        sim_w["rf_queue"].clear()
+        sim_w["espnow_queue"].clear()
+        return n
+
+    hal_mod.net = _mk_sub(
+        "hal.net",
+        {
+            "coex": lambda _p="balance": True,
+            "twt": lambda _en=True, _w=1000, _m=10: True,
+            "status": lambda: {"owner": "os", "wifi6_twt": preset["chip"] == "esp32c6", "coex": True},
+        },
+    )
+    hal_mod.ble = _mk_sub(
+        "hal.ble",
+        {
+            "coded_phy": lambda _en=True, _s8=True: True,
+            "status": lambda: {"stack": "nimble", "enabled": True, "coded_phy": preset["chip"] != "esp32"},
+        },
+    )
+    hal_mod.espnow = _mk_sub(
+        "hal.espnow",
+        {
+            "open": lambda: (sim_w.__setitem__("app_handles", sim_w["app_handles"] + 1) or True),
+            "close": lambda: True,
+            "add_peer": lambda _m, _ch=0, _lmk=None: True,
+            "del_peer": lambda _m: True,
+            "send": _espnow_send,
+            "recv_into": _espnow_recv_into,
+            "stats": lambda: {"active": True, "queued": len(sim_w["espnow_queue"])},
+        },
+    )
+    hal_mod.rf = _mk_sub(
+        "hal.rf",
+        {
+            "open": lambda: (sim_w.__setitem__("app_handles", sim_w["app_handles"] + 1) or True),
+            "attach": lambda _drv, **_kw: (sim_w.__setitem__("app_handles", sim_w["app_handles"] + 1) or True),
+            "detach": lambda: True,
+            "set_region": lambda r: (sim_w.__setitem__("region", str(r).upper()) or True),
+            "duty_info": lambda: {"region": sim_w["region"], "max_dbm": 14, "used_ms": 0, "budget_ms": 36000},
+            "set_freq": _rf_set_freq,
+            "set_power": lambda dbm: (sim_w.__setitem__("power_dbm", int(dbm)) or True),
+            "set_param": lambda k, v: (sim_w["params"].__setitem__(k, int(v)) or True),
+            "get_param": lambda k: sim_w["params"][k],
+            "send": _rf_send,
+            "start_rx": lambda _win=0: True,
+            "recv_into": _rf_recv_into,
+            "sleep": lambda _warm=True: True,
+            "wakeup": lambda: True,
+            "stats": lambda: {"active": True, "queued": len(sim_w["rf_queue"])},
+        },
+    )
+    hal_mod.nfc = _mk_sub(
+        "hal.nfc",
+        {
+            "open": lambda: True,
+            "attach": lambda _drv, **_kw: True,
+            "detach": lambda: True,
+            "poll_tag_into": _nfc_poll_into,
+            "read_block": lambda _b, buf: len(buf),
+            "write_block": lambda _b, _d: True,
+            "sleep": lambda: True,
+        },
+    )
+    hal_mod.ir = _mk_sub(
+        "hal.ir",
+        {
+            "open": lambda *_a: True,
+            "close": lambda: True,
+            "tx_nec": lambda a, c: (sim_w["ir_tx"].append((a, c)) or True),
+            "tx_pulses": lambda p, _c=38000: (sim_w["ir_tx"].append(bytes(p)) or True),
+            "rx_into": lambda _buf: 0,
+        },
+    )
+    hal_mod.gnss = _mk_sub(
+        "hal.gnss",
+        {
+            "open": lambda *_a: True,
+            "close": lambda: True,
+            "poll": lambda: dict(sim_w["gnss_fix"]),
+        },
+    )
+    hal_mod.ieee802154 = _mk_sub(
+        "hal.ieee802154",
+        {
+            "open": lambda *_a: True,
+            "close": lambda: True,
+            "send": lambda f: (sim_w["z_queue"].append(bytes(f)) or len(f)),
+            "recv_into": lambda buf, _m=None: 0,
+        },
+    )
+    hal_mod.wireless_reset_app_handles = _reset_app
+    hal_mod.audio_open = lambda rate=16000, ch=2, rx=False, vol=80: (sim_w.__setitem__("audio_open", True) or True)
+    hal_mod.audio_write = lambda pcm, _to=20: (sim_w["audio_buf"].extend(pcm) or len(pcm))
+    hal_mod.audio_read_into = lambda buf, _to=20: 0
+    hal_mod.audio_set_volume = lambda _v: True
+    hal_mod.audio_close = lambda: (sim_w.__setitem__("audio_open", False) or True)
+    hal_mod.audio_info = lambda: {"open": sim_w["audio_open"], "full_duplex": False, "sample_rate": 16000}
+    hal_mod.ulp_info = lambda: {"supported": preset["chip"] in ("esp32s3", "esp32c6"), "enabled": False, "arch": "sim"}
+    hal_mod.ulp_load = lambda b: len(b)
+    hal_mod.ulp_run = lambda _p=1000000, _w=True: True
+    hal_mod.ulp_stop = lambda: True
+    hal_mod.ulp_write_shared = lambda i, v: (sim_w["ulp_shared"].__setitem__(i, int(v)) or True)
+    hal_mod.ulp_read_shared = lambda i: sim_w["ulp_shared"][i]
+    hal_mod.usb_info = lambda: {"otg_capable": preset["chip"] == "esp32s3", "mode": "serial_jtag", "edge_ai": False}
+    hal_mod.can_init = lambda *_a: True
+    hal_mod.can_deinit = lambda: True
+    hal_mod.can_send = lambda aid, data, ext=False, _r=False, _t=50: (
+        sim_w["can_queue"].append((aid, bytes(data), ext)) or True
+    )
+    hal_mod.can_recv_into = lambda buf, _t=0: None
+
     fb_mod = types.ModuleType("framebuf")
     fb_mod.RGB565 = 1
     fb_mod.FrameBuffer = SimFrameBuffer
