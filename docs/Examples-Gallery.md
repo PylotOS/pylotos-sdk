@@ -1,6 +1,6 @@
-# Runnable Examples Gallery (`examples/` — 16 Complete Apps)
+# Runnable Examples Gallery (`examples/` — 18 Complete Apps)
 
-All **16 official SDK example programs** are 100% MicroPython-compatible, tested in CI across `pylotos-sim`, and ready to copy directly onto any PylotOS board under `/apps/` (or `/apps/services/` for background daemons).
+All **18 official SDK example programs** are 100% MicroPython-compatible, tested in CI across `pylotos-sim`, and ready to copy directly onto any PylotOS board under `/apps/` (or `/apps/services/` for background daemons).
 
 | # | Example Script | Subsystem / Phase Covered | Recommended `--board` |
 | :-: | :--- | :--- | :--- |
@@ -20,5 +20,7 @@ All **16 official SDK example programs** are 100% MicroPython-compatible, tested
 | 14 | [`audio_synth_and_industrial.py`](../examples/audio_synth_and_industrial.py) | Phase 4B/4C: Core 0 DMA I2S PCM synthesizer, ULP & CAN/TWAI loopback | `m5stack_cores3` |
 | 15 | [`mqtt_home_assistant_dashboard.py`](../examples/mqtt_home_assistant_dashboard.py) | Phase 4C: Zero-dep async MQTT 3.1.1 + Home Assistant Auto-Discovery | `m5stack_dial` |
 | 16 | [`modbus_plc_and_can_gateway.py`](../examples/modbus_plc_and_can_gateway.py) | Phase 4C: Industrial Modbus RTU (`CRC-16`) & CAN 2.0B / TWAI gateway | `m5stack_core2` |
+| 17 | [`ethernet_failover_and_usb_ncm.py`](../examples/ethernet_failover_and_usb_ncm.py) | Phase 4E: `hal.net` `W5500` Ethernet, ESP32-S3 USB-NCM, failover & Bridge filter | `m5stack_cores3` |
+| 18 | [`rs485_modbus_and_dmx512.py`](../examples/rs485_modbus_and_dmx512.py) | Phase 4E: Hardware DE/RE `hal.rs485` Modbus RTU, DMX512 break & filtered `hal.can` OBD-II | `m5stack_core2` |
 
 Browse full source code with 1-click copy buttons on the **[Interactive Examples Page](../examples/index.html)**!

@@ -75,6 +75,27 @@ class _NetSubmod:
     def coex(self, prefer: str) -> bool: ...
     def twt(self, enable: bool, wake_interval_ms: int = 1000, min_wake_ms: int = 10) -> bool: ...
     def status(self) -> dict[str, Any]: ...
+    def attach_eth(
+        self,
+        driver: str,
+        *,
+        port: str | None = None,
+        spi_host: int = 1,
+        cs: int = -1,
+        irq: int = -1,
+        rst: int = -1,
+        mdc: int = 23,
+        mdio: int = 18,
+        phy_addr: int = 1,
+        dhcp: bool = True,
+    ) -> bool: ...
+    def detach_eth(self) -> bool: ...
+    def attach_usb_ncm(self) -> bool: ...
+    def set_priority(self, iface: str, priority: int) -> bool: ...
+    def set_bridge_ifaces(self, ifaces: Sequence[str]) -> bool: ...
+    def set_static_ip(self, iface: str, ipv4: str, netmask: str, gateway: str) -> bool: ...
+    def interfaces(self) -> dict[str, dict[str, Any]]: ...
+    def active_route(self) -> str: ...
 
 class _BleSubmod:
     def coded_phy(self, enable: bool, s8_long_range: bool = True) -> bool: ...
@@ -162,6 +183,82 @@ class _Ieee802154Submod:
     def recv_into(self, buf: bytearray | memoryview, meta: dict[str, Any] | None = None) -> int: ...
     def stream(self) -> Any: ...
 
+class _CanSubmod:
+    def open(
+        self,
+        driver: str | None = None,
+        *,
+        tx: int = -1,
+        rx: int = -1,
+        bitrate: int = 500000,
+        listen_only: bool = False,
+        port: str | None = None,
+        spi_host: int = -1,
+        cs: int = -1,
+        irq: int = -1,
+    ) -> bool: ...
+    def attach(
+        self,
+        driver: str | None = None,
+        *,
+        tx: int = -1,
+        rx: int = -1,
+        bitrate: int = 500000,
+        listen_only: bool = False,
+        port: str | None = None,
+        spi_host: int = -1,
+        cs: int = -1,
+        irq: int = -1,
+    ) -> bool: ...
+    def detach(self) -> bool: ...
+    def close(self) -> bool: ...
+    def set_filter(self, accept_id: int, accept_mask: int) -> bool: ...
+    def send(
+        self,
+        arb_id: int,
+        data: bytes | bytearray | memoryview,
+        extended: bool = False,
+        rtr: bool = False,
+        fd: bool = False,
+    ) -> bool: ...
+    def recv_into(self, buf: bytearray | memoryview, timeout_ms: int = 0) -> tuple[int, int, bool] | None: ...
+    def recover(self) -> bool: ...
+    def stats(self) -> dict[str, Any]: ...
+
+class _Rs485Submod:
+    def open(
+        self,
+        *,
+        uart: int = 1,
+        tx: int = -1,
+        rx: int = -1,
+        de: int = -1,
+        baudrate: int = 9600,
+        parity: int = 0,
+        stop_bits: int = 1,
+        turnaround: int = 0,
+        port: str | None = None,
+    ) -> bool: ...
+    def attach(
+        self,
+        *,
+        uart: int = 1,
+        tx: int = -1,
+        rx: int = -1,
+        de: int = -1,
+        baudrate: int = 9600,
+        parity: int = 0,
+        stop_bits: int = 1,
+        turnaround: int = 0,
+        port: str | None = None,
+    ) -> bool: ...
+    def detach(self) -> bool: ...
+    def close(self) -> bool: ...
+    def write(self, data: bytes | bytearray | memoryview, timeout_ms: int = 50) -> int: ...
+    def read_into(self, buf: bytearray | memoryview, timeout_ms: int = 20) -> int: ...
+    def tx_break(self, break_us: int = 92, mab_us: int = 12) -> bool: ...
+    def stats(self) -> dict[str, Any]: ...
+
 net: _NetSubmod
 ble: _BleSubmod
 espnow: _EspNowSubmod
@@ -170,8 +267,11 @@ nfc: _NfcSubmod
 ir: _IrSubmod
 gnss: _GnssSubmod
 ieee802154: _Ieee802154Submod
+can: _CanSubmod
+rs485: _Rs485Submod
 
 def wireless_reset_app_handles() -> int: ...
+def wired_reset_app_handles() -> int: ...
 
 # Phase 4 — Core 0 DMA Full-Duplex I2S Audio
 def audio_open(sample_rate: int = 16000, channels: int = 2, enable_rx: bool = False, volume_pct: int = 80) -> bool: ...

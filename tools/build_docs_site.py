@@ -131,6 +131,18 @@ EXAMPLE_CARDS = (
         "m5stack_core2",
         "Industrial Modbus RTU CRC-16 frame builder/verifier & 500 kbps CAN 2.0B / TWAI PDO gateway.",
     ),
+    (
+        "ethernet_failover_and_usb_ncm.py",
+        "Ethernet Failover & USB-NCM",
+        "m5stack_cores3",
+        "OS-owned hal.net W5500 SPI Ethernet + ESP32-S3 USB-NCM hot-plug failover, static IP & Bridge policy.",
+    ),
+    (
+        "rs485_modbus_and_dmx512.py",
+        "RS-485 DE/RE, DMX512 & CAN OBD-II",
+        "m5stack_core2",
+        "Hardware DE/RE hal.rs485 Modbus RTU, ANSI E1.11 DMX512 break/MAB & filtered hal.can OBD-II decoder.",
+    ),
 )
 
 
@@ -377,7 +389,7 @@ def render_navbar(root_prefix: str, active_nav: str) -> str:
     <nav class="nav-links" aria-label="Primary Navigation">
       <a href="{root_prefix}docs/Getting-Started.html">Quickstart</a>
       <a href="{root_prefix}docs/Home.html"{docs_cls}>Tutorials &amp; Docs</a>
-      <a href="{root_prefix}examples/index.html"{ex_cls}>Examples (16)</a>
+      <a href="{root_prefix}examples/index.html"{ex_cls}>Examples ({len(EXAMPLE_CARDS)})</a>
       <a href="{root_prefix}docs/API-Reference.html">API Reference</a>
       <a href="https://pylotos.org/flash/" target="_blank" rel="noopener noreferrer">Web Flasher</a>
       <a href="https://pylotos.org/" target="_blank" rel="noopener noreferrer">pylotos.org</a>
@@ -473,7 +485,7 @@ def build_landing_page() -> str:
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="./docs/Getting-Started.html">&#9889; SDK Quickstart &rarr;</a>
-          <a class="btn btn-gold" href="./examples/index.html">&#128187; 16 Runnable Examples</a>
+          <a class="btn btn-gold" href="./examples/index.html">&#128187; {len(EXAMPLE_CARDS)} Runnable Examples</a>
           <a class="btn btn-secondary" href="./docs/Tutorial-Wireless-C-HAL-and-Zero-Copy.html">Wireless C HAL Guide</a>
           <a class="btn btn-secondary" href="./docs/API-Reference.html">API Reference</a>
         </div>
@@ -542,7 +554,7 @@ def build_landing_page() -> str:
     <div class="container">
       <div class="section-header">
         <span class="eyebrow">Ready-to-Run Code</span>
-        <h2 class="section-title">16 Official MicroPython &amp; Simulator Examples</h2>
+        <h2 class="section-title">{len(EXAMPLE_CARDS)} Official MicroPython &amp; Simulator Examples</h2>
         <p class="section-lead">
           Every example runs unmodified in <code>pylotos-sim</code> on your workstation and under <code>/apps/</code> on real ESP32 hardware.
         </p>
@@ -592,8 +604,8 @@ def build_landing_page() -> str:
 def build_examples_page() -> str:
     """Build interactive `examples/index.html` with full source code & copy buttons."""
     head = render_head(
-        "Runnable Examples (16) — PylotOS Developer SDK",
-        "16 complete MicroPython & pylotos-sim example programs covering adaptive UI, themes, EventBus, services, policy, Asym-OTA, esp_pm, LoRa SX1262, CC1101, overlays, ESP-NOW, Wi-Fi 6 iTWT, 802.15.4, NFC/NDEF, RMT IR, GNSS, DMA Audio, ULP, MQTT-HA, Modbus & CAN.",
+        f"Runnable Examples ({len(EXAMPLE_CARDS)}) — PylotOS Developer SDK",
+        f"{len(EXAMPLE_CARDS)} complete MicroPython & pylotos-sim example programs covering adaptive UI, themes, EventBus, services, policy, Asym-OTA, esp_pm, LoRa SX1262, CC1101, overlays, ESP-NOW, Wi-Fi 6 iTWT, 802.15.4, NFC/NDEF, RMT IR, GNSS, Ethernet W5500/USB-NCM failover, RS-485 DE/RE, DMX512, DMA Audio, ULP, MQTT-HA, Modbus & CAN.",
         "../",
     )
     navbar = render_navbar("../", "examples")
@@ -633,7 +645,7 @@ def build_examples_page() -> str:
   <div class="container">
     <div class="section-header">
       <span class="eyebrow">Runnable MicroPython Examples</span>
-      <h1 class="section-title">SDK Example Programs (16 Complete Apps)</h1>
+      <h1 class="section-title">SDK Example Programs ({len(EXAMPLE_CARDS)} Complete Apps)</h1>
       <p class="section-lead">
         100% MicroPython-compatible scripts tested in CI. Run locally with <code>pylotos-sim</code> or deploy straight to <code>/apps/</code> via <a href="https://pylotos.org/apps/" target="_blank" rel="noopener noreferrer">App Studio</a> or the LAN AI MCP Bridge.
       </p>

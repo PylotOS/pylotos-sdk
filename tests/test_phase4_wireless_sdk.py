@@ -44,18 +44,22 @@ def test_hal_pyi_contains_all_phase4_wireless_and_ecosystem_stubs() -> None:
         "can_init",
         "can_send",
         "can_recv_into",
+        "can",
+        "rs485",
+        "wired_reset_app_handles",
     ):
         assert expected in names, f"Missing {expected} in hal.pyi"
 
 
-def test_wireless_module_micropython_ast_compatibility() -> None:
-    """Ensure src/pylotos/wireless.py contains zero CPython-only imports or methods."""
-    src = (SDK_ROOT / "src" / "pylotos" / "wireless.py").read_text(encoding="utf-8")
-    assert "from __future__ import" not in src
-    tree = ast.parse(src)
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute):
-            assert node.attr not in ("removeprefix", "removesuffix", "isascii")
+def test_wireless_and_wired_modules_micropython_ast_compatibility() -> None:
+    """Ensure src/pylotos/wireless.py and wired.py contain zero CPython-only imports or methods."""
+    for mod_name in ("wireless.py", "wired.py"):
+        src = (SDK_ROOT / "src" / "pylotos" / mod_name).read_text(encoding="utf-8")
+        assert "from __future__ import" not in src
+        tree = ast.parse(src)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Attribute):
+                assert node.attr not in ("removeprefix", "removesuffix", "isascii")
 
 
 def test_pylotos_sim_wireless_loopback_ndef_and_crypto() -> None:
@@ -116,3 +120,56 @@ def test_pylotos_sim_wireless_loopback_ndef_and_crypto() -> None:
     assert hal.ulp_read_shared(3) == 0xCAFEBABE
     assert hal.wireless_reset_app_handles() >= 2
     assert env.wireless["app_handles"] == 0  # type: ignore[attr-defined]
+
+
+def test_pylotos_sim_wired_failover_can_filter_rs485_dmx_and_obd2() -> None:
+    """Verify wired Ethernet/USB-NCM failover, CAN acceptance filter, RS-485 DMX512 & OBD-II helpers."""
+    install_sim("m5stack_cores3")
+    import hal
+    from pylotos import wired
+
+    # Multi-interface priority & hot-plug failover (`eth_spi` 100 > `usb_ncm` 80 > `wifi_sta` 50)
+    assert hal.net.active_route() == "wifi_sta"
+    assert hal.net.attach_eth("w5500", port="mbus", cs=5) is True
+    assert hal.net.active_route() == "eth_spi"
+    assert hal.net.attach_usb_ncm() is True
+    assert hal.net.active_route() == "eth_spi"
+    assert hal.net.detach_eth() is True
+    assert hal.net.active_route() == "usb_ncm"
+
+    # Bridge interface access policy & static IP
+    assert hal.net.set_bridge_ifaces(["eth_spi", "usb_ncm"]) is True
+    ifaces = hal.net.interfaces()
+    assert ifaces["usb_ncm"]["bridge_allowed"] is True
+    assert ifaces["wifi_sta"]["bridge_allowed"] is False
+    assert hal.net.set_static_ip("usb_ncm", "192.168.7.5", "255.255.255.0", "192.168.7.1") is True
+    assert hal.net.interfaces()["usb_ncm"]["ip"] == "192.168.7.5"
+
+    # Unified hal.can + acceptance filter + OBD-II Mode 0x01 decoding
+    assert hal.can.open("twai", tx=2, rx=1, bitrate=500000) is True
+    assert hal.can.set_filter(0x7E8, 0x7F8) is True
+    assert hal.can.send(0x123, b"\x01\x02") is True  # filtered out
+    assert hal.can.send(0x7E8, bytes((4, 0x41, 0x0C, 0x1F, 0x40, 0, 0, 0))) is True
+    buf = bytearray(64)
+    res = asyncio.run(wired.recv_can_into(buf, poll_ms=1, timeout_ms=50))
+    assert res is not None
+    arb_id, n, ext = res
+    assert arb_id == 0x7E8 and n == 8 and ext is False
+    assert wired.decode_obd2_pid(buf[:n]) == {"pid": 0x0C, "name": "engine_rpm", "value": 2000, "unit": "rpm"}
+    assert wired.format_can_frame(0x7E8, b"\x04\x41") == "7E8 [2] 04 41"
+
+    # Hardware DE/RE RS-485 + ANSI E1.11 DMX512 framing
+    assert hal.rs485.open(uart=1, tx=17, rx=16, de=21, baudrate=250000, stop_bits=2) is True
+    dmx = wired.pack_dmx512_frame([255, 128, -5, 999])
+    assert dmx == bytes((0x00, 255, 128, 0, 255))
+    assert hal.rs485.tx_break(92, 12) is True
+    assert hal.rs485.write(dmx, 50) == 5
+    rx485 = bytearray(16)
+    got = asyncio.run(wired.read_rs485_into(rx485, poll_ms=1, timeout_ms=50))
+    assert got == 5 and bytes(rx485[:5]) == dmx
+
+    # Soft-reset releases HAL_OWNER_APP (can + rs485), while HAL_OWNER_OS (net) stays alive
+    assert hal.wired_reset_app_handles() == 2
+    assert hal.can.stats()["active"] is False
+    assert hal.rs485.stats()["active"] is False
+    assert hal.net.active_route() == "usb_ncm"

@@ -41,8 +41,8 @@ Quick-lookup reference for every module shipped in `pylotos-sdk` and exposed by 
 - **Power & `esp_pm`:** `power_status()`, `power_off()`, `vibrate(pct, duration_ms)`, `pm_configure(max_mhz, min_mhz, light_sleep)`, `pm_locks(dump=False)`, `light_sleep(ms)`, `deep_sleep(ms)`, `beep(freq_hz, duration_ms, volume_pct)`.
 - **Shared I2C, SD, mDNS & Core Dump:** `i2c_init(...)`, `i2c_scan(port)`, `i2c_recover(port)`, `sd_init()`, `sd_info()`, `mdns_start(hostname, ...)`, `coredump_info()`, `coredump_read(offset, length)`, `coredump_erase()`.
 
-### Phase 4 Wireless Submodules (`hal.<subsys>`)
-- **`hal.net` (`HAL_OWNER_OS`):** `coex(prefer)`, `twt(enable, wake_interval_ms=1000, min_wake_ms=10)`, `status()`.
+### Phase 4 Wireless & Wired C HAL Submodules (`hal.<subsys>`)
+- **`hal.net` (`HAL_OWNER_OS`):** `coex(prefer)`, `twt(enable, wake_interval_ms=1000, min_wake_ms=10)`, `status()`, `attach_eth(driver, *, port=None, spi_host=1, cs=-1, irq=-1, rst=-1, mdc=23, mdio=18, phy_addr=1, dhcp=True)`, `detach_eth()`, `attach_usb_ncm()`, `set_priority(iface, priority)`, `set_bridge_ifaces(ifaces)`, `set_static_ip(iface, ipv4, netmask, gateway)`, `interfaces()`, `active_route()`.
 - **`hal.ble`:** `coded_phy(enable, s8_long_range=True)`, `status()`.
 - **`hal.espnow`:** `open()`, `close()`, `add_peer(mac, channel=0, lmk=None)`, `del_peer(mac)`, `send(mac, data)`, `recv_into(buf, meta=None)`, `stats()`, `stream()`.
 - **`hal.rf` (`SX1262`, `CC1101`):** `open()`, `attach(driver, *, port=None, ...)`, `detach()`, `set_region(region)`, `duty_info()`, `set_freq(freq_hz)`, `set_power(dbm)`, `set_param(key, val)`, `get_param(key)`, `send(payload, timeout_ms=2000)`, `start_rx(window_ms=0)`, `recv_into(buf, meta=None)`, `sleep(warm_start=True)`, `wakeup()`, `stats()`, `stream()`.
@@ -50,9 +50,12 @@ Quick-lookup reference for every module shipped in `pylotos-sdk` and exposed by 
 - **`hal.ir` (ESP-IDF RMT v2):** `open(tx_gpio=-1, rx_gpio=-1, carrier_hz=38000)`, `close()`, `tx_nec(addr, cmd)`, `tx_pulses(pulses_u16, carrier_hz=38000)`, `rx_into(buf)`, `stream()`.
 - **`hal.gnss` (NMEA-0183 / UBX-NAV-PVT):** `open(uart_port=1, rx_gpio=-1, tx_gpio=-1, baudrate=9600)`, `close()`, `poll()`, `stream()`.
 - **`hal.ieee802154` (ESP32-C6):** `open(channel, pan_id=0x1234, short_addr=0x0001)`, `close()`, `send(frame)`, `recv_into(buf, meta=None)`, `stream()`.
-- **Lifecycle Cleanup:** `hal.wireless_reset_app_handles() -> int`.
+- **`hal.can` (`HAL_OWNER_APP`, TWAI + SPI `MCP2515`/`MCP2518FD`):** `open/attach(driver="twai", *, tx=-1, rx=-1, bitrate=500000, listen_only=False, port=None, spi_host=-1, cs=-1, irq=-1)`, `detach/close()`, `set_filter(accept_id, accept_mask)`, `send(arb_id, data, extended=False, rtr=False, fd=False)`, `recv_into(buf, timeout_ms=0)`, `recover()`, `stats()`.
+- **`hal.rs485` (`HAL_OWNER_APP`, Hardware DE/RE + DMX512):** `open/attach(*, uart=1, tx=-1, rx=-1, de=-1, baudrate=9600, parity=0, stop_bits=1, turnaround=0, port=None)`, `detach/close()`, `write(data, timeout_ms=50)`, `read_into(buf, timeout_ms=20)`, `tx_break(break_us=92, mab_us=12)`, `stats()`.
+- **`pylotos.wired` Helpers:** `await recv_can_into(buf, poll_ms=5, timeout_ms=0)`, `await read_rs485_into(buf, poll_ms=5, timeout_ms=0)`, `pack_dmx512_frame(channels, start_code=0x00)`, `decode_obd2_pid(data)`, `format_can_frame(arb_id, data, extended=False)`.
+- **Lifecycle Cleanup:** `hal.wireless_reset_app_handles() -> int`, `hal.wired_reset_app_handles() -> int`.
 
-### Phase 4 Audio, ULP, USB & CAN
+### Phase 4 Audio, ULP, USB & Legacy CAN Helpers
 - **Audio:** `audio_open(sample_rate=16000, channels=2, enable_rx=False, volume_pct=80)`, `audio_write(pcm, timeout_ms=20)`, `audio_read_into(buf, timeout_ms=20)`, `audio_set_volume(pct)`, `audio_close()`, `audio_info()`.
 - **ULP:** `ulp_info()`, `ulp_load(binary)`, `ulp_run(period_us=1000000, wake_deep_sleep=True)`, `ulp_stop()`, `ulp_write_shared(idx, val)`, `ulp_read_shared(idx)`.
 - **USB & CAN:** `usb_info()`, `can_init(tx_gpio, rx_gpio, bitrate_bps=500000, listen_only=False)`, `can_deinit()`, `can_send(arb_id, data, extended=False, rtr=False, timeout_ms=50)`, `can_recv_into(buf, timeout_ms=0)`.
