@@ -95,3 +95,13 @@ def test_sdk_docs_site_builder_and_cname(tmp_path: Path) -> None:
         "API-Reference.html",
     ):
         assert (out_dir / "docs" / expected_doc).is_file(), f"Missing {expected_doc}"
+
+    assert 'id="nav-toggle"' in (out_dir / "index.html").read_text(encoding="utf-8")
+    assert 'id="nav-toggle"' in (out_dir / "examples" / "index.html").read_text(encoding="utf-8")
+    sdk_gs = (out_dir / "docs" / "Getting-Started.html").read_text(encoding="utf-8")
+    assert 'id="nav-toggle"' in sdk_gs
+    assert 'id="docs-nav-toggle"' in sdk_gs
+    css_text = (out_dir / "style.css").read_text(encoding="utf-8")
+    assert "@media (max-width: 640px)" in css_text
+    assert ".nav-toggle" in css_text
+    assert ".docs-nav-toggle" in css_text
