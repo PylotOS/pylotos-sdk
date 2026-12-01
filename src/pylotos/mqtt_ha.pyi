@@ -1,0 +1,34 @@
+"""IDE type stubs for MQTT 3.1.1 + Home Assistant Auto-Discovery (`pylotos.mqtt_ha`)."""
+
+def build_connect_packet(
+    client_id: str,
+    username: str = "",
+    password: str = "",
+    keepalive: int = 60,
+) -> bytes: ...
+def build_publish_packet(topic: str, payload: str | bytes, retain: bool = False) -> bytes: ...
+def build_subscribe_packet(packet_id: int, topic: str) -> bytes: ...
+def build_ha_discovery_messages(
+    node_id: str | None = None,
+    prefix: str = "homeassistant",
+) -> list[tuple[str, str]]: ...
+
+class MqttHaService:
+    host: str
+    port: int
+    username: str
+    password: str
+    node_id: str
+    connected: bool
+    def __init__(
+        self,
+        host: str | None = None,
+        port: int = 1883,
+        username: str = "",
+        password: str = "",
+        node_id: str | None = None,
+    ) -> None: ...
+    async def connect(self) -> bool: ...
+    async def publish(self, topic: str, payload: str | bytes, retain: bool = False) -> None: ...
+    async def publish_discovery(self) -> int: ...
+    async def close(self) -> None: ...

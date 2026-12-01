@@ -15,5 +15,6 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip ruff pytest
-      - run: ruff check src tests examples
+      - run: ruff check src tests examples tools
       - run: pytest -v
+      - run: python3 tools/build_docs_site.py --out /tmp/sdk_site
