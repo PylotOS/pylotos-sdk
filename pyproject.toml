@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pylotos-sdk"
 version = "0.1.0"
-description = "Official PylotOS MicroPython Developer SDK: adaptive multi-display UI/UX & Dashboard toolkit (pylotos.ui), IDE type stubs, and PC simulator."
+description = "Official PylotOS MicroPython Developer SDK: adaptive 8-display UI/UX & HMI toolkit (pylotos.ui), zero-copy Wireless helpers (pylotos.wireless), IDE type stubs (hal, sys_ota, sys_web, pylotos.*), and 30-board async simulator (pylotos-sim)."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
-keywords = ["micropython", "esp32", "pylotos", "ui", "ux", "dashboard", "embedded", "iot"]
+keywords = ["micropython", "esp32", "pylotos", "ui", "ux", "wireless", "lora", "nfc", "embedded", "iot"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -23,7 +23,9 @@ classifiers = [
 pylotos-sim = "pylotos_sim.cli:main"
 
 [project.urls]
-Homepage = "https://pylotos.org"
+Homepage = "https://sdk.pylotos.org"
+Documentation = "https://sdk.pylotos.org/docs/Home.html"
+OS = "https://pylotos.org"
 Repository = "https://github.com/PylotOS/pylotos-sdk"
 Firmware = "https://github.com/PylotOS/pylotos"
 
