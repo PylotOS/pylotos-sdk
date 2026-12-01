@@ -312,8 +312,106 @@
     return "";
   }
 
+  const THEMES = {
+    dark: {
+      bg: "#0B1120",
+      bar: "#0F172A",
+      surface: "#1E293B",
+      border: "#334155",
+      text: "#CBD5E1",
+      title: "#F8FAFC",
+      muted: "#94A3B8",
+      accent: "#38BDF8",
+      focus: "#F59E0B",
+    },
+    light: {
+      bg: "#F8FAFC",
+      bar: "#E2E8F0",
+      surface: "#FFFFFF",
+      border: "#CBD5E1",
+      text: "#1E293B",
+      title: "#0F172A",
+      muted: "#64748B",
+      accent: "#0284C7",
+      focus: "#D97706",
+    },
+    high_contrast: {
+      bg: "#000000",
+      bar: "#000000",
+      surface: "#0A0A0A",
+      border: "#FFFFFF",
+      text: "#FFFFFF",
+      title: "#FFFFFF",
+      muted: "#00FFFF",
+      accent: "#00FFFF",
+      focus: "#FFFF00",
+    },
+  };
+
+  const ICON_PATHS = {
+    home: "M3 10.5L12 3l9 7.5V20h-6v-6H9v6H3z",
+    wifi: "M2 8.5a14 14 0 0 1 20 0M5.5 12a9 9 0 0 1 13 0M9 15.5a4 4 0 0 1 6 0M12 19h.01",
+    ble: "M7 7l10 10-5 5V2l5 5L7 17",
+    battery: "M2 7h17v10H2zM21 10v4",
+    bolt: "M13 2L4 14h7l-1 8 9-12h-7z",
+    cpu: "M7 7h10v10H7zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3",
+    temp: "M14 14.8V5a2 2 0 0 0-4 0v9.8a4 4 0 1 0 4 0z",
+    settings: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3",
+    apps: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
+    terminal: "M4 5h16v14H4zM7 9l3 3-3 3M12 15h5",
+    shield: "M12 2l8 4v6c0 5-3.4 8.5-8 10-4.6-1.5-8-5-8-10V6z",
+    bell: "M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M10 21h4",
+    cloud: "M6 19h11a4 4 0 0 0 1-7.9A5.5 5.5 0 0 0 7.2 9.5 4 4 0 0 0 6 19z",
+    sd: "M6 3h9l3 3v15H6zM10 6v4M13 6v4",
+    play: "M6 4l14 8-14 8z",
+    check: "M4 12l5 5 11-11",
+    warn: "M12 3L2 20h20zM12 9v5M12 17h.01",
+    error: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9 9l6 6M15 9l-6 6",
+    chart: "M4 20h16M7 16v-5M12 16V8M17 16v-9",
+    info: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 11v5M12 7h.01",
+  };
+
+  function iconSvg(name, size) {
+    const key = String(name || "").trim().toLowerCase();
+    const d = ICON_PATHS[key];
+    if (!d) return "";
+    const sz = Number(size || 14);
+    return (
+      '<svg class="pui-ico" width="' +
+      sz +
+      '" height="' +
+      sz +
+      '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
+      'stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:5px">' +
+      '<path d="' +
+      d +
+      '"/></svg>'
+    );
+  }
+
   function renderModelHtml(model) {
     const m = model || {};
+    const themeName = String(m.theme || "dark").toLowerCase();
+    const tok = Object.assign({}, THEMES[themeName] || THEMES.dark, m.theme_tokens || {});
+    const themeStyle =
+      "--pui-bg:" +
+      tok.bg +
+      ";--pui-bar:" +
+      tok.bar +
+      ";--pui-surface:" +
+      tok.surface +
+      ";--pui-border:" +
+      tok.border +
+      ";--pui-text:" +
+      tok.text +
+      ";--pui-title:" +
+      tok.title +
+      ";--pui-muted:" +
+      tok.muted +
+      ";--pui-accent:" +
+      tok.accent +
+      ";--pui-focus:" +
+      tok.focus;
     const screens = Array.isArray(m.screens) ? m.screens : [];
     const activeIdx = Math.max(0, Math.min(screens.length - 1, Number(m.active_screen || 0)));
     const cur = screens[activeIdx];
@@ -321,6 +419,18 @@
     const sub = [b.hostname || b.board_id || "", b.chip || "", b.display || "", b.input || ""]
       .filter(Boolean)
       .join(" · ");
+    const notif = m.notifications && typeof m.notifications === "object" ? m.notifications : null;
+    const unread = notif && Number(notif.unread || 0) > 0 ? Number(notif.unread) : 0;
+    const badgeHtml = unread
+      ? '<span class="pui-pill" style="color:' +
+        accentColor("warn") +
+        ";border-color:" +
+        accentColor("warn") +
+        '">' +
+        iconSvg("bell", 12) +
+        unread +
+        "</span>"
+      : "";
     const tabsHtml =
       screens.length > 1
         ? '<div class="pui-tabs">' +
@@ -332,6 +442,7 @@
                 '" data-pui-tab="' +
                 i +
                 '">' +
+                iconSvg(s.icon, 13) +
                 esc(s.title || "Tab " + (i + 1)) +
                 "</button>"
             )
@@ -342,14 +453,35 @@
       cur && Array.isArray(cur.children) && cur.children.length
         ? cur.children.map(renderNodeHtml).join("")
         : '<div class="pui-empty">No active UI widgets.</div>';
-    const toastHtml = m.toast ? '<div class="pui-toast">' + esc(m.toast) + "</div>" : "";
+    const actNotif = notif && notif.active ? notif.active : null;
+    const toastMsg = actNotif ? actNotif.message : m.toast;
+    const toastLevel = actNotif ? String(actNotif.level || "info") : "info";
+    const toastCol = accentColor(toastLevel);
+    const toastHtml = toastMsg
+      ? '<div class="pui-toast" data-pui-level="' +
+        esc(toastLevel) +
+        '" style="border-color:' +
+        toastCol +
+        ";color:" +
+        toastCol +
+        '">' +
+        iconSvg((actNotif && actNotif.icon) || "bell", 14) +
+        esc(toastMsg) +
+        "</div>"
+      : "";
     return (
-      '<div class="pui-shell">' +
+      '<div class="pui-shell" data-pui-theme="' +
+      esc(themeName) +
+      '" style="' +
+      themeStyle +
+      '">' +
       '<div class="pui-hdr"><div><div class="pui-title">' +
       esc(m.title || "PylotOS") +
       '</div><div class="pui-sub">' +
       esc(sub) +
-      "</div></div></div>" +
+      "</div></div>" +
+      badgeHtml +
+      "</div>" +
       tabsHtml +
       '<div class="pui-stack">' +
       bodyHtml +
@@ -397,6 +529,9 @@
 
   return {
     ACCENTS,
+    THEMES,
+    ICON_PATHS,
+    iconSvg,
     renderNodeHtml,
     renderModelHtml,
     mount,
