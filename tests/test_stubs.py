@@ -17,10 +17,11 @@ def test_hal_pyi_complete() -> None:
     funcs = _stub_functions(SRC_DIR / "hal.pyi")
     required = {
         "board_info", "has_cap", "describe", "mem_info", "bus_info", "buf_hash",
-        "display_info", "display_backlight", "display_fill", "display_blit",
+        "display_info", "display_backlight", "display_sleep", "display_fill", "display_blit",
         "display_stream", "display_emit_frame", "display_emit_snap", "display_encode_rle",
         "boot_splash", "boot_splash_progress",
         "power_status", "power_off", "vibrate", "power_vibrate", "power_set_charge_ma",
+        "pm_configure", "pm_locks", "light_sleep", "deep_sleep",
         "i2c_init", "i2c_recover", "i2c_scan", "i2c_writeto", "i2c_readfrom",
         "i2c_writeto_mem", "i2c_readfrom_mem",
         "input_poll", "input_matrix", "input_info", "boot_btn_pressed", "beep",
@@ -36,7 +37,9 @@ def test_sys_ota_pyi_complete() -> None:
     funcs = _stub_functions(SRC_DIR / "sys_ota.pyi")
     required = {
         "status", "confirm_boot", "rollback", "boot_fail_inc", "boot_fail_clear",
-        "stage_pull", "stage_push", "update_recovery", "http_get",
+        "stage_pull", "stage_push", "update_recovery",
+        "flash_recovery_begin", "flash_recovery_write", "flash_recovery_finish", "flash_recovery_abort",
+        "http_get",
     }
     assert required <= funcs, f"Missing sys_ota.pyi stubs: {sorted(required - funcs)}"
 
