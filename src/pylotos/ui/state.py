@@ -24,9 +24,10 @@ class State:
     """Lightweight dictionary + attribute reactive store with revision tracking."""
 
     def __init__(self, **initial):
-        object.__setattr__(self, "_data", dict(initial))
-        object.__setattr__(self, "_rev", 1)
-        object.__setattr__(self, "_listeners", [])
+        d = self.__dict__
+        d["_data"] = dict(initial)
+        d["_rev"] = 1
+        d["_listeners"] = []
 
     @property
     def rev(self):
@@ -41,7 +42,7 @@ class State:
             self._listeners.remove(fn)
 
     def _notify(self, key, value):
-        object.__setattr__(self, "_rev", self._rev + 1)
+        self.__dict__["_rev"] = self._rev + 1
         for fn in list(self._listeners):
             try:
                 fn(key, value)
@@ -85,13 +86,15 @@ class State:
         return key in self._data
 
     def __getattr__(self, key):
-        data = object.__getattribute__(self, "_data")
+        if key.startswith("_"):
+            raise AttributeError(key)
+        data = self._data
         if key in data:
             return data[key]
         raise AttributeError(key)
 
     def __setattr__(self, key, value):
         if key.startswith("_"):
-            object.__setattr__(self, key, value)
+            self.__dict__[key] = value
         else:
             self.set(key, value)

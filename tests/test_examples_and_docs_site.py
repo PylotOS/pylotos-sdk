@@ -96,8 +96,12 @@ def test_sdk_docs_site_builder_and_cname(tmp_path: Path) -> None:
     ):
         assert (out_dir / "docs" / expected_doc).is_file(), f"Missing {expected_doc}"
 
+    ex_html = (out_dir / "examples" / "index.html").read_text(encoding="utf-8")
     assert 'id="nav-toggle"' in (out_dir / "index.html").read_text(encoding="utf-8")
-    assert 'id="nav-toggle"' in (out_dir / "examples" / "index.html").read_text(encoding="utf-8")
+    assert 'id="nav-toggle"' in ex_html
+    assert 'id="quick-deploy-bar"' in ex_html
+    assert "https://pylotos.org/apps/?sdk_example=smart_thermostat.py&amp;autorun=1" in ex_html
+    assert "/api/apps/upload" in ex_html
     sdk_gs = (out_dir / "docs" / "Getting-Started.html").read_text(encoding="utf-8")
     assert 'id="nav-toggle"' in sdk_gs
     assert 'id="docs-nav-toggle"' in sdk_gs

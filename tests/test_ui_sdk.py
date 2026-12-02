@@ -84,10 +84,13 @@ def _build_demo_app(ui):
     return app, st, clicked
 
 
+FORBIDDEN_MPY_OBJECT_DUNDERS = frozenset({"__getattribute__", "__setattr__", "__delattr__"})
+
+
 def test_micropython_ast_compatibility_of_frozen_ui_runtime() -> None:
-    """Guarantee `src/pylotos/ui/*.py` uses zero CPython-only str methods or `__future__` imports."""
-    ui_dir = SDK_ROOT / "src" / "pylotos" / "ui"
-    for py_path in sorted(ui_dir.glob("*.py")):
+    """Guarantee frozen `src/pylotos/**/*.py` uses zero CPython-only str methods, `__future__`, or `object.__getattribute__`."""
+    pkg_dir = SDK_ROOT / "src" / "pylotos"
+    for py_path in sorted(pkg_dir.rglob("*.py")):
         tree = ast.parse(py_path.read_text(encoding="utf-8"), str(py_path))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and node.module == "__future__":
@@ -96,6 +99,37 @@ def test_micropython_ast_compatibility_of_frozen_ui_runtime() -> None:
                 assert node.func.attr not in FORBIDDEN_MPY_STR_METHODS, (
                     f"Unsupported MicroPython str.{node.func.attr}() in {py_path}:{node.lineno}"
                 )
+            if (
+                isinstance(node, ast.Attribute)
+                and isinstance(node.value, ast.Name)
+                and node.value.id == "object"
+                and node.attr in FORBIDDEN_MPY_OBJECT_DUNDERS
+            ):
+                raise AssertionError(
+                    f"Unsupported MicroPython object.{node.attr} in {py_path}:{node.lineno}"
+                )
+
+
+def test_state_attribute_access_without_object_getattribute() -> None:
+    """Verify ui.State attribute read/write/missing/underscore behavior matches MicroPython."""
+    install_sim("m5stack_cardputer_adv")
+    ui = _reload_ui()
+    st = ui.State(temp=22.4, heat=True)
+    events: list[tuple[str, object]] = []
+    st.subscribe(lambda k, v: events.append((k, v)))
+    assert st.temp == 22.4
+    assert st.heat is True
+    st.temp = 23.1
+    assert st.temp == 23.1
+    assert st.rev == 2
+    assert events == [("temp", 23.1)]
+    st._internal_tag = "ok"
+    assert st._internal_tag == "ok"
+    assert st.rev == 2
+    with pytest.raises(AttributeError):
+        _ = st.nonexistent_key
+    with pytest.raises(AttributeError):
+        _ = st._nonexistent_private
 
 
 @pytest.mark.parametrize("board_id", sorted(BOARD_PRESETS))
