@@ -449,14 +449,16 @@ def build_landing_page() -> str:
     """Build flagship `index.html` landing page for `sdk.pylotos.org`."""
     ex_cards_html: list[str] = []
     for fname, title, board, desc in EXAMPLE_CARDS:
+        studio_url = f"https://pylotos.org/apps/?sdk_example={fname}&autorun=1"
         ex_cards_html.append(
             f"""<article class="card">
           <span class="card-badge">{html.escape(board)}</span>
           <h3>{html.escape(title)}</h3>
           <p>{html.escape(desc)}</p>
           <p style="margin-top:12px;">
-            <a href="./examples/index.html#{html.escape(fname[:-3])}">Inspect Source &rarr;</a>
-            &middot; <a href="./examples/{html.escape(fname)}">Download <code>.py</code></a>
+            <a href="{html.escape(studio_url, quote=True)}" target="_blank" rel="noopener noreferrer">&#9889; Deploy to Board &rarr;</a>
+            &middot; <a href="./examples/index.html#{html.escape(fname[:-3])}">Source</a>
+            &middot; <a href="./examples/{html.escape(fname)}"><code>.py</code></a>
           </p>
         </article>"""
         )
@@ -577,7 +579,7 @@ def build_landing_page() -> str:
         <span class="eyebrow">Ready-to-Run Code</span>
         <h2 class="section-title">{len(EXAMPLE_CARDS)} Official MicroPython &amp; Simulator Examples</h2>
         <p class="section-lead">
-          Every example runs unmodified in <code>pylotos-sim</code> on your workstation and under <code>/apps/</code> on real ESP32 hardware.
+          Every example runs unmodified in <code>pylotos-sim</code> on your workstation and deploys in 1 click to <code>/apps/</code> on real ESP32 hardware.
         </p>
       </div>
       <div class="cards-grid">
@@ -623,7 +625,7 @@ def build_landing_page() -> str:
 
 
 def build_examples_page() -> str:
-    """Build interactive `examples/index.html` with full source code & copy buttons."""
+    """Build interactive `examples/index.html` with 1-click LAN Push, App Studio handoff & copy buttons."""
     head = render_head(
         f"Runnable Examples ({len(EXAMPLE_CARDS)}) — PylotOS Developer SDK",
         f"{len(EXAMPLE_CARDS)} complete MicroPython & pylotos-sim example programs covering adaptive UI, themes, EventBus, services, policy, Asym-OTA, esp_pm, LoRa SX1262, CC1101, overlays, ESP-NOW, Wi-Fi 6 iTWT, 802.15.4, NFC/NDEF, RMT IR, GNSS, Ethernet W5500/USB-NCM failover, RS-485 DE/RE, DMX512, DMA Audio, ULP, MQTT-HA, Modbus & CAN.",
@@ -638,6 +640,7 @@ def build_examples_page() -> str:
         code = src_path.read_text(encoding="utf-8")
         anchor = fname[:-3]
         cmd = f"pylotos-sim examples/{fname} --board {board} --port 8080"
+        studio_url = f"https://pylotos.org/apps/?sdk_example={fname}&autorun=1"
         blocks.append(
             f"""<section id="{html.escape(anchor)}" style="margin-bottom: 36px;">
         <div class="card" style="padding: 22px;">
@@ -646,11 +649,14 @@ def build_examples_page() -> str:
               <span class="card-badge">{html.escape(board)}</span>
               <h2 style="margin:8px 0 4px;">{html.escape(title)} (<code>{html.escape(fname)}</code>)</h2>
             </div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <a class="btn btn-secondary btn-sm" href="./{html.escape(fname)}" download>Download .py</a>
-              <button class="btn btn-primary btn-sm copy-btn" type="button" data-copy-target="code-{html.escape(anchor)}">Copy Code</button>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+              <button class="btn btn-primary btn-sm push-btn" type="button" data-app="{html.escape(anchor)}" data-file="{html.escape(fname)}" data-code-id="code-{html.escape(anchor)}">&#9889; Push to Board</button>
+              <a class="btn btn-gold btn-sm" href="{html.escape(studio_url, quote=True)}" target="_blank" rel="noopener noreferrer">Open in App Studio &rarr;</a>
+              <button class="btn btn-secondary btn-sm copy-btn" type="button" data-copy-target="code-{html.escape(anchor)}">Copy</button>
+              <a class="btn btn-secondary btn-sm" href="./{html.escape(fname)}" download>.py</a>
             </div>
           </div>
+          <div class="push-status" id="status-{html.escape(anchor)}" style="display:none;margin:8px 0 4px;font-size:0.84rem;font-family:var(--font-mono);color:#38BDF8;"></div>
           <p style="margin:8px 0 12px;">{html.escape(desc)}</p>
           <pre style="margin-bottom:12px;"><code>{html.escape(cmd)}</code></pre>
           <pre class="code-modal-pre"><code id="code-{html.escape(anchor)}" class="language-python">{html.escape(code)}</code></pre>
@@ -668,9 +674,28 @@ def build_examples_page() -> str:
       <span class="eyebrow">Runnable MicroPython Examples</span>
       <h1 class="section-title">SDK Example Programs ({len(EXAMPLE_CARDS)} Complete Apps)</h1>
       <p class="section-lead">
-        100% MicroPython-compatible scripts tested in CI. Run locally with <code>pylotos-sim</code> or deploy straight to <code>/apps/</code> via <a href="https://pylotos.org/apps/" target="_blank" rel="noopener noreferrer">App Studio</a> or the LAN AI MCP Bridge.
+        100% MicroPython-compatible scripts tested in CI. Push any app straight to a board on your LAN with 1 click, open it in <a href="https://pylotos.org/apps/" target="_blank" rel="noopener noreferrer">App Studio</a> (with Live LCD Mirror &amp; Fleet Logs), or preview locally in <code>pylotos-sim</code>.
       </p>
     </div>
+
+    <section id="quick-deploy-bar" class="card" style="padding:18px 20px;margin-bottom:28px;border-color:rgba(56,189,248,0.45);">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+        <div>
+          <strong style="color:var(--pylot-white);font-size:1rem;">&#9889; 1-Click Direct LAN Push (<code>:8266</code>)</strong>
+          <span style="color:var(--pylot-muted);font-size:0.86rem;margin-left:8px;">Enter your board hostname or IP once, then click <strong>Push to Board</strong> on any example below.</span>
+        </div>
+        <span id="qd-conn-pill" class="stat-pill" style="font-size:0.78rem;">Not checked</span>
+      </div>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+        <input id="qd-host" type="text" placeholder="pylot-cardputer-adv.local or 192.168.1.x" aria-label="Target board hostname or IP" style="flex:2 1 220px;padding:9px 12px;border-radius:8px;border:1px solid var(--pylot-border);background:var(--pylot-bg);color:var(--pylot-white);font-family:var(--font-mono);font-size:0.88rem;">
+        <input id="qd-key" type="password" placeholder="Optional Fleet OTA Key" aria-label="Optional Fleet OTA Key" style="flex:1 1 160px;padding:9px 12px;border-radius:8px;border:1px solid var(--pylot-border);background:var(--pylot-bg);color:var(--pylot-white);font-family:var(--font-mono);font-size:0.88rem;">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:0.86rem;color:var(--pylot-text);white-space:nowrap;">
+          <input id="qd-autorun" type="checkbox" checked> Auto-run
+        </label>
+        <button id="qd-test-btn" class="btn btn-secondary btn-sm" type="button">Test Board</button>
+      </div>
+    </section>
+
     {"".join(blocks)}
   </div>
 </main>
@@ -678,6 +703,134 @@ def build_examples_page() -> str:
 {footer}
 <script>
 (() => {{
+  const HOST_KEY = 'pylotos_sdk_quick_host_v1';
+  const sessionTokens = new Map();
+  const hostInput = document.getElementById('qd-host');
+  const keyInput = document.getElementById('qd-key');
+  const autoRunChk = document.getElementById('qd-autorun');
+  const connPill = document.getElementById('qd-conn-pill');
+  const testBtn = document.getElementById('qd-test-btn');
+
+  if (hostInput) {{
+    try {{ hostInput.value = localStorage.getItem(HOST_KEY) || 'pylot-cardputer-adv.local'; }} catch (_e) {{ hostInput.value = 'pylot-cardputer-adv.local'; }}
+    hostInput.addEventListener('change', () => {{
+      try {{ localStorage.setItem(HOST_KEY, hostInput.value.trim()); }} catch (_e) {{}}
+    }});
+  }}
+
+  async function sha256Hex(data) {{
+    const bytes = data instanceof Uint8Array ? data : new TextEncoder().encode(String(data));
+    const buf = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(buf)).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }}
+
+  function normalizeHost(raw) {{
+    let h = String(raw || '').trim().replace(/^https?:\\/\\//i, '').replace(/\\/.*$/, '');
+    if (!h) throw new Error('Enter a board IP or .local hostname first');
+    return h.includes(':') ? 'http://' + h : 'http://' + h + ':8266';
+  }}
+
+  async function lanFetch(url, init) {{
+    return fetch(url, Object.assign({{ mode: 'cors', cache: 'no-store', targetAddressSpace: 'local' }}, init || {{}}));
+  }}
+
+  async function ensureToken(base, key, onStatus) {{
+    if (sessionTokens.has(base)) return sessionTokens.get(base);
+    if (onStatus) onStatus('Connecting to ' + base + ' ...');
+    const listResp = await lanFetch(base + '/api/apps/list', {{ method: 'GET' }});
+    const info = await listResp.json().catch(() => ({{}}));
+    if (!listResp.ok) throw new Error(info.error || 'Board HTTP ' + listResp.status);
+    const body = {{ scope: 'sdk.pylotos.org/examples' }};
+    if (info.auth_mode === 'key') {{
+      if (!key) throw new Error('Board requires Fleet OTA Key (enter it above or use Open in App Studio)');
+      body.nonce = info.nonce || '';
+      body.auth_digest = await sha256Hex(body.nonce + ':' + key + ':apps-session');
+    }} else if (onStatus) {{
+      onStatus('Approve LAN App Dev prompt on board once...');
+    }}
+    const authResp = await lanFetch(base + '/api/apps/auth', {{
+      method: 'POST',
+      headers: {{ 'Content-Type': 'application/json' }},
+      body: JSON.stringify(body),
+    }});
+    const authData = await authResp.json().catch(() => ({{}}));
+    if (!authResp.ok || !authData.authorized || !authData.token) {{
+      throw new Error(authData.error || 'Auth failed (HTTP ' + authResp.status + ')');
+    }}
+    sessionTokens.set(base, authData.token);
+    return authData.token;
+  }}
+
+  if (testBtn && connPill) {{
+    testBtn.addEventListener('click', async () => {{
+      connPill.textContent = 'Checking...';
+      try {{
+        const base = normalizeHost(hostInput.value);
+        try {{ localStorage.setItem(HOST_KEY, hostInput.value.trim()); }} catch (_e) {{}}
+        const resp = await lanFetch(base + '/api/apps/list', {{ method: 'GET' }});
+        const data = await resp.json().catch(() => ({{}}));
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        connPill.textContent = 'Online (' + (data.auth_mode || 'confirm') + ')';
+        connPill.style.color = '#6ee7b7';
+      }} catch (err) {{
+        connPill.textContent = 'Unreachable — use Open in App Studio or allow Local Network';
+        connPill.style.color = '#fca5a5';
+      }}
+    }});
+  }}
+
+  document.querySelectorAll('.push-btn').forEach((btn) => {{
+    btn.addEventListener('click', async () => {{
+      const appName = btn.dataset.app;
+      const codeEl = document.getElementById(btn.dataset.codeId);
+      const statusEl = document.getElementById('status-' + appName);
+      if (!codeEl) return;
+      const setStatus = (msg, ok) => {{
+        if (!statusEl) return;
+        statusEl.style.display = 'block';
+        statusEl.textContent = msg;
+        statusEl.style.color = ok === true ? '#6ee7b7' : ok === false ? '#fca5a5' : '#38BDF8';
+      }};
+      const prevLabel = btn.textContent;
+      btn.disabled = true;
+      btn.textContent = 'Uploading...';
+      try {{
+        const base = normalizeHost(hostInput.value);
+        try {{ localStorage.setItem(HOST_KEY, hostInput.value.trim()); }} catch (_e) {{}}
+        const key = keyInput ? keyInput.value.trim() : '';
+        const runFlag = !autoRunChk || autoRunChk.checked;
+        let tok = await ensureToken(base, key, (m) => setStatus(m, null));
+        const bytes = new TextEncoder().encode(codeEl.textContent);
+        const sha = await sha256Hex(bytes);
+        const qs = '?path=' + encodeURIComponent(appName + '.py') + (runFlag ? '&run=1&rollback_guard=1' : '');
+        const doUpload = async (token) => lanFetch(base + '/api/apps/upload' + qs, {{
+          method: 'POST',
+          headers: {{
+            'Content-Type': 'application/octet-stream',
+            'X-Pylot-Token': token,
+            'X-Pylot-SHA256': sha,
+          }},
+          body: bytes,
+        }});
+        setStatus('Uploading ' + appName + '.py (' + bytes.length + ' B)...', null);
+        let resp = await doUpload(tok);
+        if (resp.status === 401) {{
+          sessionTokens.delete(base);
+          tok = await ensureToken(base, key, (m) => setStatus(m, null));
+          resp = await doUpload(tok);
+        }}
+        const res = await resp.json().catch(() => ({{}}));
+        if (!resp.ok) throw new Error(res.error || 'Upload HTTP ' + resp.status);
+        setStatus('OK: ' + appName + '.py uploaded' + (runFlag ? ' & started!' : '!'), true);
+      }} catch (err) {{
+        setStatus('Error: ' + (err && err.message ? err.message : String(err)) + ' — tip: try Open in App Studio', false);
+      }} finally {{
+        btn.disabled = false;
+        btn.textContent = prevLabel;
+      }}
+    }});
+  }});
+
   document.querySelectorAll('.copy-btn').forEach((btn) => {{
     btn.addEventListener('click', async () => {{
       const el = document.getElementById(btn.dataset.copyTarget);
@@ -845,6 +998,14 @@ def build_docs_site(output_dir: Path, cname: str | None = None) -> dict[str, int
     for py_path in sorted(EXAMPLES_DIR.glob("*.py")):
         shutil.copy2(py_path, ex_out / py_path.name)
         example_count += 1
+
+    catalog_items = [
+        {"file": fname, "app": fname[:-3], "title": title, "board": board, "description": desc}
+        for fname, title, board, desc in EXAMPLE_CARDS
+    ]
+    (ex_out / "catalog.json").write_text(
+        json.dumps({"examples": catalog_items}, indent=2) + "\n", encoding="utf-8"
+    )
 
     md_files = sorted(p for p in DOCS_DIR.glob("*.md") if not p.name.startswith("_"))
     known_slugs = {p.stem for p in md_files}
