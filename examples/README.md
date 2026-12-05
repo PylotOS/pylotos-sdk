@@ -1,4 +1,4 @@
-# PylotOS SDK Runnable Examples (`examples/` — 16 Complete Apps)
+# PylotOS SDK Runnable Examples (`examples/` — 18 Complete Apps)
 
 Every script in this folder is **100% MicroPython-compatible** and runs unmodified on:
 1. **Your PC in a browser** via the 30-board pixel-accurate `pylotos-sim` simulator (`pip install -e .`).
@@ -7,7 +7,7 @@ Every script in this folder is **100% MicroPython-compatible** and runs unmodifi
 | Example Script | Key Subsystems Demonstrated | Recommended `--board` |
 | :--- | :--- | :--- |
 | [`smart_thermostat.py`](smart_thermostat.py) | Reactive `ui.State`, `Metric`, `Gauge`, `Sparkline`, `Slider`, `@app.every` | `m5stack_dial` |
-| [`hmi_themes_and_alerts.py`](hmi_themes_and_alerts.py) | `ThemeManager` (`dark`/`light`/`high_contrast`), `NotificationManager`, RLE fonts & 20 icons | `m5stack_core2` |
+| [`hmi_themes_and_alerts.py`](hmi_themes_and_alerts.py) | `ThemeManager` (`dark`/`light`/`high_contrast`), `NotificationManager`, RLE fonts & 21 icons | `m5stack_core2` |
 | [`pubsub_service_monitor.py`](pubsub_service_monitor.py) | Typed OS `EventBus`, declarative `pylotos.services`, Asymmetric OTA & heap monitor | `m5stack_cardputer_adv` |
 | [`background_env_service.py`](background_env_service.py) | Dual-mode `/apps/services/` `SERVICE_MANIFEST` daemon + live dashboard | `m5stack_atoms3` |
 | [`app_config_and_policy_demo.py`](app_config_and_policy_demo.py) | 3-layer per-device `app_config`, `policy` (`ALLOW`/`ASK`/`DENY`) & VFS `app_store` quota | `m5stack_core2` |
@@ -22,5 +22,7 @@ Every script in this folder is **100% MicroPython-compatible** and runs unmodifi
 | [`audio_synth_and_industrial.py`](audio_synth_and_industrial.py) | Core 0 DMA I2S PCM sine synthesizer, ULP RTC registers & CAN/TWAI loopback | `m5stack_cores3` |
 | [`mqtt_home_assistant_dashboard.py`](mqtt_home_assistant_dashboard.py) | Zero-dep async MQTT 3.1.1 + Home Assistant Auto-Discovery (`pylotos.mqtt_ha`) | `m5stack_dial` |
 | [`modbus_plc_and_can_gateway.py`](modbus_plc_and_can_gateway.py) | Industrial Modbus RTU (`CRC-16`) & CAN 2.0B / TWAI fieldbus gateway | `m5stack_core2` |
+| [`ethernet_failover_and_usb_ncm.py`](ethernet_failover_and_usb_ncm.py) | `hal.net` `W5500` Ethernet, ESP32-S3 USB-NCM, failover & Bridge filter | `m5stack_cores3` |
+| [`rs485_modbus_and_dmx512.py`](rs485_modbus_and_dmx512.py) | Hardware DE/RE `hal.rs485` Modbus RTU, DMX512 break & filtered `hal.can` OBD-II | `m5stack_core2` |
 
 Full tutorials and API docs: **[sdk.pylotos.org](https://sdk.pylotos.org/)**.

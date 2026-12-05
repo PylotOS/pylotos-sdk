@@ -130,6 +130,31 @@ class DisplayProfile:
         return (left, top, max(16, right - left), max(16, bot - top))
 
 
+_HINTS = {
+    "edit": {
+        "single_btn": ("1x:Step Hold:OK 2x:Esc", "1x:+ Hold:OK"),
+        "rotary": ("Turn:Adj Click:Done", "Turn:Adj OK"),
+        "touch": ("Drag/Tap  Top:Back",),
+        "keyboard": ("L/R:Adj Enter:OK Esc", "L/R Enter"),
+        "": ("Up/Dn:Adj Enter:OK",),
+    },
+    "text": {
+        "keyboard": ("Type Enter:OK Esc",),
+        "touch": ("Tap Keys  OK/DEL",),
+        "single_btn": ("1x:Char Hold:Pick 2x:Esc",),
+        "": ("Turn:Char Click:Pick",),
+    },
+    "nav": {
+        "single_btn": ("1x:Next Hold:OK 2x:Back", "1x:Dn Hold:OK"),
+        "rotary": ("Turn:Move Click:OK", "Turn Click"),
+        "touch": ("Tap:Act Swipe:Tab", "Tap / Swipe"),
+        "keyboard": ("Arrows:Move Enter:OK Tab:Next", "Ent:OK Tab"),
+        "buttons": ("Up/Dn:Move A:OK Hold:Esc", "A:OK B/C:Mv"),
+        "": ("Web UI :80 / API :8266",),
+    },
+}
+
+
 class InputProfile:
     """Normalized board input capabilities and context-sensitive footer hint generator."""
 
@@ -200,35 +225,9 @@ class InputProfile:
 
     def hint_for(self, mode="nav", compact=False):
         """Return concise board-accurate control hint for `nav`, `edit`, or `text` mode."""
-        if mode == "edit":
-            if self.primary == "single_btn":
-                return "1x:Step Hold:OK 2x:Esc" if not compact else "1x:+ Hold:OK"
-            if self.primary in ("rotary", "rotary_touch"):
-                return "Turn:Adj Click:Done" if not compact else "Turn:Adj OK"
-            if self.primary == "touch":
-                return "Drag/Tap  Top:Back"
-            if self.primary == "keyboard":
-                return "L/R:Adj Enter:OK Esc" if not compact else "L/R Enter"
-            return "Up/Dn:Adj Enter:OK"
-
-        if mode == "text":
-            if self.keyboard:
-                return "Type Enter:OK Esc"
-            if self.touch:
-                return "Tap Keys  OK/DEL"
-            if self.primary == "single_btn":
-                return "1x:Char Hold:Pick 2x:Esc"
-            return "Turn:Char Click:Pick"
-
-        # Default navigation hint
-        if self.primary == "single_btn":
-            return "1x:Next Hold:OK 2x:Back" if not compact else "1x:Dn Hold:OK"
-        if self.primary in ("rotary", "rotary_touch"):
-            return "Turn:Move Click:OK" if not compact else "Turn Click"
-        if self.primary == "touch":
-            return "Tap:Act Swipe:Tab" if not compact else "Tap / Swipe"
-        if self.primary == "keyboard":
-            return "Arrows:Move Enter:OK Tab:Next" if not compact else "Ent:OK Tab"
-        if self.primary == "buttons":
-            return "Up/Dn:Move A:OK Hold:Esc" if not compact else "A:OK B/C:Mv"
-        return "Web UI :80 / API :8266"
+        p = self.primary
+        if p == "rotary_touch":
+            p = "touch" if mode == "text" else "rotary"
+        tbl = _HINTS.get(mode, _HINTS["nav"])
+        pair = tbl.get(p, tbl[""])
+        return pair[1] if (compact and len(pair) > 1) else pair[0]

@@ -24,43 +24,34 @@ _URI_PREFIXES = (
 )
 
 
-async def recv_rf_into(buf, meta=None, poll_ms=10, timeout_ms=0):
-    """Cooperatively wait for a packet on `hal.rf` into pre-allocated `buf` (zero-copy)."""
+async def _poll_into(fn, poll_ms, timeout_ms, *args):
     elapsed = 0
     while True:
-        n = hal.rf.recv_into(buf, meta)
+        n = fn(*args)
         if n > 0:
             return n
         if timeout_ms > 0 and elapsed >= timeout_ms:
             return 0
-        await asyncio.sleep_ms(poll_ms) if hasattr(asyncio, "sleep_ms") else await asyncio.sleep(poll_ms / 1000.0)
+        if hasattr(asyncio, "sleep_ms"):
+            await asyncio.sleep_ms(poll_ms)
+        else:
+            await asyncio.sleep(poll_ms / 1000.0)
         elapsed += poll_ms
+
+
+async def recv_rf_into(buf, meta=None, poll_ms=10, timeout_ms=0):
+    """Cooperatively wait for a packet on `hal.rf` into pre-allocated `buf` (zero-copy)."""
+    return await _poll_into(hal.rf.recv_into, poll_ms, timeout_ms, buf, meta)
 
 
 async def recv_espnow_into(buf, meta=None, poll_ms=10, timeout_ms=0):
     """Cooperatively wait for an ESP-NOW packet into pre-allocated `buf` (zero-copy)."""
-    elapsed = 0
-    while True:
-        n = hal.espnow.recv_into(buf, meta)
-        if n > 0:
-            return n
-        if timeout_ms > 0 and elapsed >= timeout_ms:
-            return 0
-        await asyncio.sleep_ms(poll_ms) if hasattr(asyncio, "sleep_ms") else await asyncio.sleep(poll_ms / 1000.0)
-        elapsed += poll_ms
+    return await _poll_into(hal.espnow.recv_into, poll_ms, timeout_ms, buf, meta)
 
 
 async def poll_nfc_into(uid_buf, poll_ms=50, timeout_ms=0):
     """Cooperatively poll `hal.nfc` for an ISO14443A tag UID into `uid_buf`."""
-    elapsed = 0
-    while True:
-        n = hal.nfc.poll_tag_into(uid_buf)
-        if n > 0:
-            return n
-        if timeout_ms > 0 and elapsed >= timeout_ms:
-            return 0
-        await asyncio.sleep_ms(poll_ms) if hasattr(asyncio, "sleep_ms") else await asyncio.sleep(poll_ms / 1000.0)
-        elapsed += poll_ms
+    return await _poll_into(hal.nfc.poll_tag_into, poll_ms, timeout_ms, uid_buf)
 
 
 def decode_ndef_record(raw):

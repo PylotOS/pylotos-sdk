@@ -3,11 +3,16 @@
     ["pylotos/ui/__init__.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/__init__.py"],
     ["pylotos/ui/theme.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/theme.py"],
     ["pylotos/ui/profile.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/profile.py"],
+    ["pylotos/ui/fonts.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/fonts.py"],
+    ["pylotos/ui/icons.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/icons.py"],
+    ["pylotos/ui/notifications.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/notifications.py"],
     ["pylotos/ui/canvas.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/canvas.py"],
     ["pylotos/ui/state.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/state.py"],
     ["pylotos/ui/components.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/components.py"],
     ["pylotos/ui/app.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/app.py"],
-    ["pylotos/ui/widgets.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/widgets.py"]
+    ["pylotos/ui/widgets.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/widgets.py"],
+    ["pylotos/wireless.py", "github:PylotOS/pylotos-sdk/src/pylotos/wireless.py"],
+    ["pylotos/wired.py", "github:PylotOS/pylotos-sdk/src/pylotos/wired.py"]
   ],
   "version": "0.1.0"
 }

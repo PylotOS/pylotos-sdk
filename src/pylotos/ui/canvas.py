@@ -1,11 +1,9 @@
 """Adaptive `framebuf.RGB565` display canvas with dirty-band strip composition and UI primitives."""
 
 import gc
-import math
-import time
 
 import hal
-from pylotos.ui import theme
+from pylotos.ui import fonts, icons, theme
 from pylotos.ui.profile import DisplayProfile
 
 try:
@@ -13,10 +11,13 @@ try:
 except ImportError:
     framebuf = None
 
-_ticks_ms = getattr(time, "ticks_ms", lambda: int(time.monotonic() * 1000))
-_ticks_diff = getattr(time, "ticks_diff", lambda a, b: a - b)
-
 STRIP_HEIGHT = 16
+
+# 21-step (180..0 deg) unit semicircle LUT: pairs of (round(cos*127)+127, round(sin*127))
+_ARC_LUT = (
+    b"\x00\x00\x02\x14\x06\x27\x0e\x3a\x18\x4b\x25\x5a\x34\x67\x45\x71\x58\x79\x6b\x7d\x7f"
+    b"\x7f\x93\x7d\xa6\x79\xb9\x71\xca\x67\xd9\x5a\xe6\x4b\xf0\x3a\xf8\x27\xfc\x14\xfe\x00"
+)
 
 
 def _hash_slice(buf, off, length):
@@ -109,58 +110,48 @@ class Canvas:
         for i in range(len(self._band_hashes)):
             self._band_hashes[i] = None
 
+    def _iter_bands(self, draw_fn):
+        row_bytes = self.width * 2
+        full = self._band_h == self.height
+        step = self._strip_h if full else self._band_h
+        if full:
+            self._y_off = 0
+            draw_fn(self)
+        bi = 0
+        y0 = 0
+        try:
+            while y0 < self.height:
+                sh = min(step, self.height - y0)
+                if not full:
+                    self._y_off = y0
+                    draw_fn(self)
+                off = y0 * row_bytes if full else 0
+                yield bi, y0, sh, off, sh * row_bytes
+                y0 += step
+                bi += 1
+        finally:
+            self._y_off = 0
+
     def render(self, draw_fn, force=False):
         """Invoke `draw_fn(canvas)` and DMA-flush only changed 16-row bands."""
         if not self.present or self.fb is None:
             return
         self._last_draw_fn = draw_fn
-        t0 = _ticks_ms()
-        row_bytes = self.width * 2
-        strip_h = self._strip_h
+        t0 = theme._ticks_ms()
         pushed = 0
         skipped = 0
-
-        if self._band_h == self.height:
-            self._y_off = 0
-            draw_fn(self)
-            bi = 0
-            y0 = 0
-            while y0 < self.height:
-                sh = min(strip_h, self.height - y0)
-                off = y0 * row_bytes
-                nbytes = sh * row_bytes
-                h = _hash_slice(self.buf, off, nbytes)
-                if force or self._band_hashes[bi] != h:
-                    hal.display_blit(self._mv[off : off + nbytes], 0, y0, self.width, sh)
-                    self._band_hashes[bi] = h
-                    pushed += 1
-                else:
-                    skipped += 1
-                y0 += strip_h
-                bi += 1
-        else:
-            bi = 0
-            y0 = 0
-            while y0 < self.height:
-                sh = min(self._band_h, self.height - y0)
-                self._y_off = y0
-                draw_fn(self)
-                nbytes = sh * row_bytes
-                h = _hash_slice(self.buf, 0, nbytes)
-                if force or self._band_hashes[bi] != h:
-                    hal.display_blit(self.buf, 0, y0, self.width, sh)
-                    self._band_hashes[bi] = h
-                    pushed += 1
-                else:
-                    skipped += 1
-                y0 += self._band_h
-                bi += 1
-            self._y_off = 0
-
+        for bi, y0, sh, off, nbytes in self._iter_bands(draw_fn):
+            h = _hash_slice(self.buf, off, nbytes)
+            if force or self._band_hashes[bi] != h:
+                hal.display_blit(self._mv[off : off + nbytes], 0, y0, self.width, sh)
+                self._band_hashes[bi] = h
+                pushed += 1
+            else:
+                skipped += 1
         self.stats["frames"] += 1
         self.stats["pushed"] += pushed
         self.stats["skipped"] += skipped
-        self.stats["last_ms"] = max(0, _ticks_diff(_ticks_ms(), t0))
+        self.stats["last_ms"] = max(0, theme._ticks_diff(theme._ticks_ms(), t0))
         if pushed > 0 or self.frame_seq == 0:
             self.frame_seq += 1
 
@@ -168,26 +159,8 @@ class Canvas:
         """Draw without LCD DMA writes and invoke `on_band(mv, x, y, w, h)` per band."""
         if not self.present or self.fb is None:
             return False
-        row_bytes = self.width * 2
-        strip_h = self._strip_h
-        if self._band_h == self.height:
-            self._y_off = 0
-            draw_fn(self)
-            y0 = 0
-            while y0 < self.height:
-                sh = min(strip_h, self.height - y0)
-                off = y0 * row_bytes
-                on_band(self._mv[off : off + sh * row_bytes], 0, y0, self.width, sh)
-                y0 += strip_h
-        else:
-            y0 = 0
-            while y0 < self.height:
-                sh = min(self._band_h, self.height - y0)
-                self._y_off = y0
-                draw_fn(self)
-                on_band(self._mv[0 : sh * row_bytes], 0, y0, self.width, sh)
-                y0 += self._band_h
-            self._y_off = 0
+        for _bi, y0, sh, off, nbytes in self._iter_bands(draw_fn):
+            on_band(self._mv[off : off + nbytes], 0, y0, self.width, sh)
         return True
 
     def fill(self, col=None):
@@ -352,20 +325,14 @@ class Canvas:
 
     def measure_text(self, s, font="sm"):
         """Return `(width_px, height_px)` for proportional/RLE bitmap text."""
-        from pylotos.ui import fonts
-
         return fonts.measure_text(s, font=font)
 
     def text_font(self, s, x, y, col=None, font="sm", max_width=0):
         """Draw proportional bitmap/RLE text (`'sm'`, `'md'`, `'lg'`, `'xl'`, or custom font)."""
-        from pylotos.ui import fonts
-
         return fonts.draw_text(self, s, x, y, col=col, font=font, max_width=max_width)
 
     def icon(self, name, x, y, col=None, size=16):
         """Draw a monochrome 16x16 / 24x24 icon from the built-in icon atlas."""
-        from pylotos.ui import icons
-
         return icons.draw_icon(self, name, x, y, col=col, size=size)
 
     def badge(self, s, x, y, fg=None, bg=None):
@@ -404,18 +371,17 @@ class Canvas:
         pct = max(0, min(100, int(pct)))
         fg_c = self.palette["gold"] if fg is None else fg
         bg_c = self.palette["border"] if bg is None else bg
-        steps = 20
-        filled = (steps * pct) // 100
+        filled = (20 * pct) // 100
         prev_x = None
         prev_y = None
-        for i in range(steps + 1):
-            ang = math.pi * (1.0 - (i / float(steps)))
-            px = int(cx + math.cos(ang) * r)
-            py = int(cy - math.sin(ang) * r)
+        mono = self.palette["mono"]
+        for i in range(21):
+            px = cx + ((_ARC_LUT[i * 2] - 127) * r + 63) // 127
+            py = cy - (_ARC_LUT[i * 2 + 1] * r + 63) // 127
             if prev_x is not None:
                 col = fg_c if i <= filled else bg_c
                 self.line(prev_x, prev_y, px, py, col)
-                if not self.palette["mono"]:
+                if not mono:
                     self.line(prev_x, prev_y + 1, px, py + 1, col)
             prev_x = px
             prev_y = py

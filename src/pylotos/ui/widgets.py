@@ -5,8 +5,6 @@ and 240x240 round GC9A01 chord-safe bounds) and all 6 input control families (in
 on-screen touch keypad inside `TextInputModal`).
 """
 
-import time
-
 import hal
 from pylotos.ui import theme
 from pylotos.ui.profile import DisplayProfile, InputProfile
@@ -15,9 +13,6 @@ try:
     from pylotos.wifi import wifi
 except ImportError:
     wifi = None
-
-_ticks_ms = getattr(time, "ticks_ms", lambda: int(time.monotonic() * 1000))
-_ticks_diff = getattr(time, "ticks_diff", lambda a, b: a - b)
 
 
 def _prof(cv):
@@ -220,12 +215,21 @@ class MenuList:
 
 # Compact on-screen character palette for boards without physical QWERTY keyboards
 _CHARSET = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_!@#$%&*."
-_TOUCH_ROWS = [
+_TOUCH_ROWS = (
     "1234567890",
     "qwertyuiop",
     "asdfghjkl-",
     "zxcvbnm._/",
-]
+)
+_EXTRA = ("[DEL]", "[SAVE]", "[ESC]")
+
+
+def _keypad_geom(w, h):
+    key_y0 = 66 if h >= 200 else 54
+    row_h = max(20, (h - key_y0 - 28) // 5)
+    col_w = max(12, (w - 12) // 10)
+    btn_w = max(24, (w - 12) // 5)
+    return key_y0, row_h, col_w, btn_w
 
 
 class TextInputModal:
@@ -236,11 +240,12 @@ class TextInputModal:
         self.value = str(initial or "")
         self.password = password
         inp = InputProfile.detect()
+        self._inp = inp
         self.has_kbd = inp.keyboard
         self.has_touch = inp.touch
         self.shift = False
         self.picker_idx = 0
-        self._extra = ["[DEL]", "[SAVE]", "[ESC]"]
+        self._extra = _EXTRA
         self._last_w = 240
         self._last_h = 135
 
@@ -252,21 +257,18 @@ class TextInputModal:
 
         # On-screen touch mini-keypad (Core2 / CoreS3 / CYD / Dial / Waveshare Touch)
         if etype == theme.EVT_TOUCH and self.has_touch:
-            key_y0 = 66 if self._last_h >= 200 else 54
-            row_h = max(20, (self._last_h - key_y0 - 28) // 5)
+            key_y0, row_h, col_w, btn_w = _keypad_geom(self._last_w, self._last_h)
             if ty < key_y0:
                 return None
             r = (ty - key_y0) // row_h
             if 0 <= r < len(_TOUCH_ROWS):
                 row_s = _TOUCH_ROWS[r]
-                col_w = max(12, (self._last_w - 12) // len(row_s))
                 c = (tx - 6) // col_w
                 if 0 <= c < len(row_s) and len(self.value) < 63:
                     char = row_s[c]
                     self.value += char.upper() if self.shift else char
                 return None
             # Bottom action bar: [SHF] [SPC] [DEL] [OK] [ESC]
-            btn_w = max(24, (self._last_w - 12) // 5)
             bi = (tx - 6) // btn_w
             if bi == 0:
                 self.shift = not self.shift
@@ -328,12 +330,9 @@ class TextInputModal:
         pal = prof.palette
         cv.fill(pal["bg"])
         draw_status_bar(cv, self.prompt)
-        footer = InputProfile.detect().hint_for("text", compact=cv.width < 200)
-        draw_footer(cv, footer)
+        draw_footer(cv, self._inp.hint_for("text", compact=cv.width < 200))
 
-        shown = ("*" * len(self.value)) if (self.password and len(self.value) > 1) else self.value
-        if self.password and len(self.value) >= 1:
-            shown = ("*" * (len(self.value) - 1)) + self.value[-1]
+        shown = ("*" * (len(self.value) - 1) + self.value[-1]) if (self.password and self.value) else self.value
         shown_cursor = shown + "_"
 
         box_y = prof.status_h + (8 if cv.height > 100 else 3)
@@ -346,11 +345,9 @@ class TextInputModal:
         cv.text(shown_cursor[-max_c:], lx + 5, box_y + max(2, (box_h - 8) // 2), pal["white"])
 
         if self.has_touch and cv.height >= 160:
-            key_y0 = 66 if cv.height >= 200 else 54
-            row_h = max(20, (cv.height - key_y0 - 28) // 5)
+            key_y0, row_h, col_w, bw = _keypad_geom(cv.width, cv.height)
             for r_idx, row_s in enumerate(_TOUCH_ROWS):
                 ry = key_y0 + r_idx * row_h
-                col_w = max(12, (cv.width - 12) // len(row_s))
                 for c_idx, ch_c in enumerate(row_s):
                     kx = 6 + c_idx * col_w
                     cv.fill_rect(kx + 1, ry + 1, col_w - 2, row_h - 2, pal["surface"])
@@ -358,8 +355,13 @@ class TextInputModal:
                     lbl = ch_c.upper() if self.shift else ch_c
                     cv.text(lbl, kx + max(2, (col_w - 8) // 2), ry + max(2, (row_h - 8) // 2), pal["white"])
             ay = key_y0 + len(_TOUCH_ROWS) * row_h
-            acts = [("SHF", pal["gold"] if self.shift else pal["surface"]), ("SPC", pal["surface"]), ("DEL", pal["surface"]), ("OK", pal["ok"]), ("ESC", pal["err"])]
-            bw = max(24, (cv.width - 12) // len(acts))
+            acts = (
+                ("SHF", pal["gold"] if self.shift else pal["surface"]),
+                ("SPC", pal["surface"]),
+                ("DEL", pal["surface"]),
+                ("OK", pal["ok"]),
+                ("ESC", pal["err"]),
+            )
             for i, (albl, acol) in enumerate(acts):
                 bx = 6 + i * bw
                 cv.fill_rect(bx + 1, ay + 1, bw - 2, row_h - 2, acol)
@@ -396,7 +398,7 @@ class ConfirmDialog:
         self.target = str(target or "")
         self.source = str(source or "LAN")
         self.timeout_ms = max(1000, int(timeout_ms))
-        self._created_ms = _ticks_ms()
+        self._created_ms = theme._ticks_ms()
         self._on_result = on_result
         self.result = None
         self._last_w = 240
@@ -412,8 +414,8 @@ class ConfirmDialog:
         """Return True if the confirmation dialog exceeded `timeout_ms`."""
         if self.result is not None:
             return False
-        now = _ticks_ms() if now_ms is None else now_ms
-        if _ticks_diff(now, self._created_ms) >= self.timeout_ms:
+        now = theme._ticks_ms() if now_ms is None else now_ms
+        if theme._ticks_diff(now, self._created_ms) >= self.timeout_ms:
             self._resolve(False)
             return True
         return False
@@ -472,7 +474,7 @@ class ConfirmDialog:
             cv.fill_rect(lx + 12 + half_w, btn_y, half_w, 16, pal["err"])
             cv.text("DENY", lx + 18 + half_w, btn_y + 4, pal["white"])
         rem_s = max(
-            0, (self.timeout_ms - _ticks_diff(_ticks_ms(), self._created_ms)) // 1000
+            0, (self.timeout_ms - theme._ticks_diff(theme._ticks_ms(), self._created_ms)) // 1000
         )
         if box_h >= 44:
             cv.text("Timeout: {}s".format(rem_s), lx + 4, box_y + box_h - 11, pal["muted"], max_c)

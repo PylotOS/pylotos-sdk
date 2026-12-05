@@ -4,7 +4,7 @@ Demonstrates Phase 3A `pylotos.ui` capabilities:
 - Live runtime theme switching (`dark` Aviator, `light`, `high_contrast`) synced across LCD & Web
 - Priority-queued `NotificationManager` (`info`, `ok`, `warn`, `err` preemption + unread badges)
 - Proportional 5x7 / RLE bitmap typography (`sm`, `md`, `lg`, `xl`)
-- 20 semantic 16x16 / 24x24 monochrome icons rendered inside a `CanvasBox`
+- 21 semantic 16x16 / 24x24 monochrome icons rendered inside a `CanvasBox`
 
 Run locally:
     pylotos-sim examples/hmi_themes_and_alerts.py --board m5stack_core2 --port 8080

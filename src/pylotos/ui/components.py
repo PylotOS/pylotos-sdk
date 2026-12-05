@@ -20,19 +20,60 @@ def _val(src, default=""):
     return default if src is None else src
 
 
-def _set_val(src, value, on_change=None):
-    if isinstance(src, Binding):
-        src.set(value)
-    if callable(on_change):
-        on_change(value)
-
-
 def _fmt_num(v):
     if isinstance(v, float):
         if v == int(v):
             return str(int(v))
         return "{:.1f}".format(v)
     return str(v)
+
+
+def _web_children(children):
+    return [c.to_web_dict() for c in children]
+
+
+def _stack_h(children, prof, w, gap):
+    total = 0
+    for i, ch in enumerate(children):
+        total += ch.measure_h(prof, w)
+        if i + 1 < len(children):
+            total += gap
+    return total
+
+
+def _stack_draw(children, cv, x, y, w, gap, ctx):
+    cy = y
+    for ch in children:
+        ch_h = ch.measure_h(cv.profile, w)
+        ch.last_rect = (x, cy, w, ch_h)
+        ch.draw(cv, x, cy, w, ch_h, ctx)
+        cy += ch_h + gap
+
+
+def _schedule_coro(coro, app):
+    async def _run():
+        try:
+            await coro
+        except Exception:
+            pass
+        finally:
+            app.mark_dirty()
+
+    runner = _run()
+    try:
+        task = theme.asyncio.create_task(runner)
+        tasks = getattr(app, "_bg_tasks", None)
+        if tasks is not None and hasattr(task, "add_done_callback"):
+            tasks.add(task)
+            task.add_done_callback(tasks.discard)
+    except RuntimeError:
+        if hasattr(theme.asyncio, "run"):
+            theme.asyncio.run(runner)
+        else:
+            if hasattr(runner, "close"):
+                runner.close()
+            if hasattr(coro, "close"):
+                coro.close()
 
 
 class Component:
@@ -90,7 +131,7 @@ class Screen(Component):
             "id": self.id,
             "title": self.title,
             "icon": self.icon,
-            "children": [c.to_web_dict() for c in self.children],
+            "children": _web_children(self.children),
         }
 
 
@@ -153,7 +194,7 @@ class Grid(Component):
             "type": "grid",
             "id": self.id,
             "cols": self.cols,
-            "children": [c.to_web_dict() for c in self.children],
+            "children": _web_children(self.children),
         }
 
 
@@ -167,11 +208,7 @@ class Row(Grid):
         super().__init__(children=items, cols=max(1, len(items)), gap=gap, id=id)
 
     def to_web_dict(self):
-        return {
-            "type": "row",
-            "id": self.id,
-            "children": [c.to_web_dict() for c in self.children],
-        }
+        return {"type": "row", "id": self.id, "children": _web_children(self.children)}
 
 
 class Col(Component):
@@ -188,29 +225,13 @@ class Col(Component):
         return self.children
 
     def measure_h(self, prof, w):
-        gap = 1 if prof.mono else self.gap
-        total = 0
-        for i, ch in enumerate(self.children):
-            total += ch.measure_h(prof, w)
-            if i + 1 < len(self.children):
-                total += gap
-        return total
+        return _stack_h(self.children, prof, w, 1 if prof.mono else self.gap)
 
     def draw(self, cv, x, y, w, h, ctx):
-        gap = 1 if cv.profile.mono else self.gap
-        cy = y
-        for ch in self.children:
-            ch_h = ch.measure_h(cv.profile, w)
-            ch.last_rect = (x, cy, w, ch_h)
-            ch.draw(cv, x, cy, w, ch_h, ctx)
-            cy += ch_h + gap
+        _stack_draw(self.children, cv, x, y, w, 1 if cv.profile.mono else self.gap, ctx)
 
     def to_web_dict(self):
-        return {
-            "type": "col",
-            "id": self.id,
-            "children": [c.to_web_dict() for c in self.children],
-        }
+        return {"type": "col", "id": self.id, "children": _web_children(self.children)}
 
 
 class Card(Component):
@@ -230,13 +251,7 @@ class Card(Component):
     def measure_h(self, prof, w):
         pad = 2 if prof.mono else 4
         inner_w = max(16, w - pad * 2)
-        h = pad * 2 + (11 if self.title else 0)
-        gap = 1 if prof.mono else 3
-        for i, ch in enumerate(self.children):
-            h += ch.measure_h(prof, inner_w)
-            if i + 1 < len(self.children):
-                h += gap
-        return h
+        return pad * 2 + (11 if self.title else 0) + _stack_h(self.children, prof, inner_w, 1 if prof.mono else 3)
 
     def draw(self, cv, x, y, w, h, ctx):
         pal = cv.palette
@@ -249,13 +264,7 @@ class Card(Component):
         if self.title:
             cv.text(self.title, x + pad, cy, pal["muted"], max_chars=max(4, (w - pad * 2) // 8))
             cy += 11
-        gap = 1 if pal["mono"] else 3
-        inner_w = max(16, w - pad * 2)
-        for ch in self.children:
-            ch_h = ch.measure_h(cv.profile, inner_w)
-            ch.last_rect = (x + pad, cy, inner_w, ch_h)
-            ch.draw(cv, x + pad, cy, inner_w, ch_h, ctx)
-            cy += ch_h + gap
+        _stack_draw(self.children, cv, x + pad, cy, max(16, w - pad * 2), 1 if pal["mono"] else 3, ctx)
 
     def to_web_dict(self):
         return {
@@ -263,7 +272,7 @@ class Card(Component):
             "id": self.id,
             "title": self.title,
             "accent": self.accent or "",
-            "children": [c.to_web_dict() for c in self.children],
+            "children": _web_children(self.children),
         }
 
 
@@ -552,7 +561,9 @@ class Button(Component):
 
     def _trigger(self, app):
         if callable(self.on_click):
-            self.on_click()
+            res = self.on_click()
+            if res is not None and (hasattr(res, "send") or hasattr(res, "__next__")):
+                _schedule_coro(res, app)
         app.mark_dirty()
         return True
 
@@ -597,28 +608,65 @@ class Button(Component):
         return {"type": "button", "id": self.id, "label": self.label, "variant": self.variant}
 
 
-class Switch(Component):
-    """Boolean toggle switch controllable via Enter/Click/Left/Right/Tap/Web."""
+class _Control(Component):
+    """Shared focus/edit highlight and value commit plumbing for interactive form rows."""
 
-    kind = "switch"
     focusable = True
 
-    def __init__(self, label, value=False, on_change=None, id=None):
+    def __init__(self, label, value, on_change=None, id=None):
         super().__init__(id=id)
         self.label = str(label)
         self._value = value
         self.on_change = on_change
 
+    def _commit(self, val, app):
+        if isinstance(self._value, Binding):
+            self._value.set(val)
+        else:
+            self._value = val
+        if callable(self.on_change):
+            self.on_change(val)
+        app.mark_dirty()
+        return True
+
+    def _draw_row(self, cv, x, y, w, h, ctx, val_s, val_col, ed=False, top=False):
+        pal = cv.palette
+        foc = ctx.is_focused(self)
+        if foc:
+            cv.fill_rect(x, y, w, h, pal["selected"])
+            if not pal["mono"]:
+                cv.fill_rect(x, y, 3, h, pal["edit"] if ed else pal["focus"])
+        ty = (y + 2) if top else (y + max(2, (h - 8) // 2))
+        vw = len(val_s) * 8
+        cv.text(
+            self.label,
+            x + 5,
+            ty,
+            pal["selected_fg"] if foc else pal["text"],
+            max_chars=max(3, (w - vw - 10) // 8),
+        )
+        cv.text(
+            val_s,
+            x + max(2, w - vw - 4),
+            ty,
+            pal["selected_fg"] if (foc and pal["mono"]) else val_col,
+        )
+        return foc
+
+
+class Switch(_Control):
+    """Boolean toggle switch controllable via Enter/Click/Left/Right/Tap/Web."""
+
+    kind = "switch"
+
+    def __init__(self, label, value=False, on_change=None, id=None):
+        super().__init__(label, value, on_change=on_change, id=id)
+
     def get(self):
         return bool(_val(self._value, False))
 
     def set(self, val, app):
-        nv = bool(val)
-        if not isinstance(self._value, Binding):
-            self._value = nv
-        _set_val(self._value, nv, self.on_change)
-        app.mark_dirty()
-        return True
+        return self._commit(bool(val), app)
 
     def handle_input(self, action, payload, app):
         if action == "activate":
@@ -639,40 +687,25 @@ class Switch(Component):
 
     def draw(self, cv, x, y, w, h, ctx):
         pal = cv.palette
-        foc = ctx.is_focused(self)
         on = self.get()
-        if foc:
-            cv.fill_rect(x, y, w, h, pal["selected"])
-            if not pal["mono"]:
-                cv.fill_rect(x, y, 3, h, pal["focus"])
-        fg = pal["selected_fg"] if foc else pal["text"]
-        pill = "[ON]" if on else "[--]"
-        pw = len(pill) * 8
-        ty = y + max(2, (h - 8) // 2)
-        cv.text(self.label, x + 5, ty, fg, max_chars=max(3, (w - pw - 10) // 8))
-        pcol = pal["selected_fg"] if (foc and pal["mono"]) else (pal["ok"] if on else pal["muted"])
-        cv.text(pill, x + max(2, w - pw - 4), ty, pcol)
+        self._draw_row(cv, x, y, w, h, ctx, "[ON]" if on else "[--]", pal["ok"] if on else pal["muted"])
 
     def to_web_dict(self):
         return {"type": "switch", "id": self.id, "label": self.label, "value": self.get()}
 
 
-class Slider(Component):
+class Slider(_Control):
     """Numeric range slider supporting 1-btn wrap edit, rotary turn, keyboard L/R, touch drag, and Web."""
 
     kind = "slider"
-    focusable = True
     editable = True
 
     def __init__(self, label, value=0, min=0, max=100, step=1, unit="", on_change=None, id=None):
-        super().__init__(id=id)
-        self.label = str(label)
-        self._value = value
+        super().__init__(label, value, on_change=on_change, id=id)
         self.min = min
         self.max = max
         self.step = step if step else 1
         self.unit = str(unit or "")
-        self.on_change = on_change
 
     def get(self):
         return _val(self._value, self.min)
@@ -683,11 +716,7 @@ class Slider(Component):
             v = int(round(v))
         else:
             v = round(float(v), 2)
-        if not isinstance(self._value, Binding):
-            self._value = v
-        _set_val(self._value, v, self.on_change)
-        app.mark_dirty()
-        return True
+        return self._commit(v, app)
 
     def step_by(self, delta, app, wrap=False):
         cur = self.get()
@@ -728,17 +757,10 @@ class Slider(Component):
 
     def draw(self, cv, x, y, w, h, ctx):
         pal = cv.palette
-        foc = ctx.is_focused(self)
         ed = ctx.is_editing(self)
-        if foc:
-            cv.fill_rect(x, y, w, h, pal["selected"])
-            if not pal["mono"]:
-                cv.fill_rect(x, y, 3, h, pal["edit"] if ed else pal["focus"])
-        fg = pal["selected_fg"] if foc else pal["text"]
         v = self.get()
         vs = (_fmt_num(v) + self.unit) + ("*" if ed else "")
-        cv.text(self.label, x + 5, y + 2, fg, max_chars=max(3, (w - len(vs) * 8 - 10) // 8))
-        cv.text(vs, x + max(2, w - len(vs) * 8 - 4), y + 2, pal["selected_fg"] if (foc and pal["mono"]) else pal["gold_hi"])
+        foc = self._draw_row(cv, x, y, w, h, ctx, vs, pal["gold_hi"], ed=ed, top=True)
         span = float(self.max - self.min) or 1.0
         pct = max(0, min(100, int(((float(v) - self.min) / span) * 100)))
         bar_fg = theme.BLACK if (foc and pal["mono"]) else (pal["edit"] if ed else pal["accent"])
@@ -747,7 +769,7 @@ class Slider(Component):
 
     def to_web_dict(self):
         return {
-            "type": "slider",
+            "type": self.kind,
             "id": self.id,
             "label": self.label,
             "value": self.get(),
@@ -763,25 +785,21 @@ class NumberField(Slider):
 
     kind = "number"
 
-    def to_web_dict(self):
-        d = super().to_web_dict()
-        d["type"] = "number"
-        return d
 
-
-class Select(Component):
+class Select(_Control):
     """Multi-option selector cycling cleanly on 1-button, rotary, keyboard, touch, and Web."""
 
     kind = "select"
-    focusable = True
     editable = True
 
     def __init__(self, label, value=None, options=None, on_change=None, id=None):
-        super().__init__(id=id)
-        self.label = str(label)
         self.options = list(options or [])
-        self._value = value if value is not None else (self.options[0] if self.options else "")
-        self.on_change = on_change
+        super().__init__(
+            label,
+            value if value is not None else (self.options[0] if self.options else ""),
+            on_change=on_change,
+            id=id,
+        )
 
     def get(self):
         cur = _val(self._value, "")
@@ -795,11 +813,7 @@ class Select(Component):
                 if str(opt) == str(val):
                     val = opt
                     break
-        if not isinstance(self._value, Binding):
-            self._value = val
-        _set_val(self._value, val, self.on_change)
-        app.mark_dirty()
-        return True
+        return self._commit(val, app)
 
     def cycle(self, delta, app):
         if not self.options:
@@ -825,18 +839,19 @@ class Select(Component):
 
     def draw(self, cv, x, y, w, h, ctx):
         pal = cv.palette
-        foc = ctx.is_focused(self)
         ed = ctx.is_editing(self)
-        if foc:
-            cv.fill_rect(x, y, w, h, pal["selected"])
-            if not pal["mono"]:
-                cv.fill_rect(x, y, 3, h, pal["edit"] if ed else pal["focus"])
-        fg = pal["selected_fg"] if foc else pal["text"]
-        vs = "<{}>".format(self.get()) if ed else str(self.get())
-        ty = y + max(2, (h - 8) // 2)
-        cv.text(self.label, x + 5, ty, fg, max_chars=max(3, (w - len(vs) * 8 - 10) // 8))
-        vcol = pal["selected_fg"] if (foc and pal["mono"]) else (pal["edit"] if ed else pal["accent"])
-        cv.text(vs, x + max(2, w - len(vs) * 8 - 4), ty, vcol)
+        cur = self.get()
+        self._draw_row(
+            cv,
+            x,
+            y,
+            w,
+            h,
+            ctx,
+            "<{}>".format(cur) if ed else str(cur),
+            pal["edit"] if ed else pal["accent"],
+            ed=ed,
+        )
 
     def to_web_dict(self):
         return {
@@ -848,30 +863,21 @@ class Select(Component):
         }
 
 
-class TextField(Component):
+class TextField(_Control):
     """Editable text/password field opening adaptive `TextInputModal` on-device and `<input>` on Web."""
 
     kind = "text"
-    focusable = True
 
     def __init__(self, label, value="", password=False, placeholder="", on_change=None, id=None):
-        super().__init__(id=id)
-        self.label = str(label)
-        self._value = value
+        super().__init__(label, value, on_change=on_change, id=id)
         self.password = bool(password)
         self.placeholder = str(placeholder or "")
-        self.on_change = on_change
 
     def get(self):
         return str(_val(self._value, "") or "")
 
     def set(self, val, app):
-        sv = str(val or "")
-        if not isinstance(self._value, Binding):
-            self._value = sv
-        _set_val(self._value, sv, self.on_change)
-        app.mark_dirty()
-        return True
+        return self._commit(str(val or ""), app)
 
     def handle_input(self, action, payload, app):
         if action == "activate":
@@ -889,21 +895,12 @@ class TextField(Component):
         return self.set(evt.get("value", ""), app)
 
     def draw(self, cv, x, y, w, h, ctx):
-        pal = cv.palette
-        foc = ctx.is_focused(self)
-        if foc:
-            cv.fill_rect(x, y, w, h, pal["selected"])
-            if not pal["mono"]:
-                cv.fill_rect(x, y, 3, h, pal["focus"])
-        fg = pal["selected_fg"] if foc else pal["text"]
         raw = self.get()
         shown = ("*" * len(raw)) if (self.password and raw) else (raw or self.placeholder or "...")
-        ty = y + max(2, (h - 8) // 2)
         max_v = max(4, (w // 2) // 8)
         if len(shown) > max_v:
             shown = shown[: max(1, max_v - 1)] + "~"
-        cv.text(self.label, x + 5, ty, fg, max_chars=max(3, (w - len(shown) * 8 - 10) // 8))
-        cv.text(shown, x + max(2, w - len(shown) * 8 - 4), ty, pal["selected_fg"] if (foc and pal["mono"]) else pal["accent"])
+        self._draw_row(cv, x, y, w, h, ctx, shown, cv.palette["accent"])
 
     def to_web_dict(self):
         return {

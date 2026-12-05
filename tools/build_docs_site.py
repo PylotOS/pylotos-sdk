@@ -45,7 +45,7 @@ EXAMPLE_CARDS = (
         "hmi_themes_and_alerts.py",
         "HMI Themes, Fonts & Alerts",
         "m5stack_core2",
-        "Runtime ThemeManager (dark/light/high_contrast), priority NotificationManager, RLE fonts & 20 icons.",
+        "Runtime ThemeManager (dark/light/high_contrast), priority NotificationManager, RLE fonts & 21 icons.",
     ),
     (
         "pubsub_service_monitor.py",
@@ -471,7 +471,11 @@ def build_landing_page() -> str:
         w, h = int(p["width"]), int(p["height"])
         res = "Headless (Web UI)" if (w == 0 or h == 0) else f"{w}\u00d7{h} ({p['color_mode']})"
         inp = p.get("input", {})
-        modes = [k for k in ("qwerty", "touch", "encoder", "buttons") if inp.get(k)]
+        modes = [k for k in ("keyboard", "touch", "encoder", "trackball") if inp.get(k)]
+        if inp.get("single_btn"):
+            modes.append("1-btn")
+        elif inp.get("buttons"):
+            modes.append("buttons")
         inp_str = ", ".join(modes) if modes else "Web / CLI"
         board_rows.append(
             f'<tr data-chip="{html.escape(chip)}">'
@@ -552,7 +556,7 @@ def build_landing_page() -> str:
         <article class="card">
           <span class="card-badge">pylotos.ui</span>
           <h3>Adaptive 8-Display HMI</h3>
-          <p>Reactive <code>State</code>, 20+ widgets, runtime <code>ThemeManager</code> (dark/light/high_contrast), priority <code>NotificationManager</code>, RLE proportional fonts, and 20 semantic icons synced with Core 0 Web UI.</p>
+          <p>Reactive <code>State</code>, 20+ widgets, runtime <code>ThemeManager</code> (dark/light/high_contrast), priority <code>NotificationManager</code>, RLE proportional fonts, and 21 semantic icons synced with Core 0 Web UI.</p>
         </article>
         <article class="card">
           <span class="card-badge gold">pylotos.wireless</span>

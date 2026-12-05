@@ -6,6 +6,7 @@ import struct
 import sys
 import types
 import zlib
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -208,88 +209,90 @@ class SimEnvironment:
         self.input_queue.append((etype, code, "", 0, x, y))
 
 
-def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
-    """Register simulated `hal`, `framebuf`, and `sys_web` modules in `sys.modules`."""
-    if board_id not in BOARD_PRESETS:
-        raise ValueError(f"Unknown board preset: {board_id!r}. Available: {sorted(BOARD_PRESETS)}")
-    preset = BOARD_PRESETS[board_id]
-    env = SimEnvironment(board_id=board_id, preset=preset)
+_BUILTIN_OVERLAYS: dict[str, dict[str, str]] = {
+    "cardputer_adv_cap_lora1262": {
+        "id": "cardputer_adv_cap_lora1262",
+        "name": "Cardputer ADV Cap LoRa-1262",
+        "subsystem": "rf",
+        "driver": "sx1262",
+        "port": "ext_cap",
+    },
+    "grove_nfc_ws1850s": {
+        "id": "grove_nfc_ws1850s",
+        "name": "M5Stack RFID2 Unit (WS1850S)",
+        "subsystem": "nfc",
+        "driver": "ws1850s",
+        "port": "grove_a",
+    },
+    "grove_gnss_uart": {
+        "id": "grove_gnss_uart",
+        "name": "Grove GPS/GNSS Unit",
+        "subsystem": "gnss",
+        "driver": "uart_gnss",
+        "port": "grove_a",
+    },
+    "m5stack_lan_w5500": {
+        "id": "m5stack_lan_w5500",
+        "name": "M5Stack LAN Base/Module (W5500 SPI Ethernet)",
+        "subsystem": "eth",
+        "driver": "w5500",
+        "port": "mbus",
+    },
+    "grove_can_twai": {
+        "id": "grove_can_twai",
+        "name": "M5Stack CAN Unit (Native TWAI Transceiver)",
+        "subsystem": "can",
+        "driver": "twai",
+        "port": "grove_b",
+    },
+    "grove_rs485_unit": {
+        "id": "grove_rs485_unit",
+        "name": "M5Stack RS485 Unit (Hardware DE/RE Half-Duplex)",
+        "subsystem": "rs485",
+        "driver": "uart_rs485",
+        "port": "grove_c",
+    },
+}
 
+
+def _modbus_crc16(data: bytes) -> int:
+    crc = 0xFFFF
+    for b in data:
+        crc ^= b
+        for _ in range(8):
+            crc = ((crc >> 1) ^ 0xA001) if (crc & 1) else (crc >> 1)
+    return crc & 0xFFFF
+
+
+def _modbus_rtu_frame(uid: int, fc: int, pdu: bytes) -> bytes:
+    body = bytes((uid & 0xFF, fc & 0xFF)) + bytes(pdu)
+    return body + struct.pack("<H", _modbus_crc16(body))
+
+
+def _mk_sub(name: str, attrs: dict[str, Any]) -> types.ModuleType:
+    m = types.ModuleType(name)
+    for k, v in attrs.items():
+        setattr(m, k, v)
+    return m
+
+
+def _derive_caps(preset: dict[str, Any], inp: dict[str, Any]) -> list[str]:
     w = int(preset["width"])
     h = int(preset["height"])
-    inp = dict(preset["input"])
     caps = list(preset.get("caps") or ["wifi", "ble"])
-    if w > 0 and h > 0 and "display" not in caps:
-        caps.append("display")
-    if preset.get("psram") and "psram" not in caps:
-        caps.append("psram")
-    if inp.get("keyboard") and "keyboard" not in caps:
-        caps.append("keyboard")
-    if inp.get("touch") and "touch" not in caps:
-        caps.append("touch")
+    for flag, cap in (
+        (w > 0 and h > 0, "display"),
+        (bool(preset.get("psram")), "psram"),
+        (bool(inp.get("keyboard")), "keyboard"),
+        (bool(inp.get("touch")), "touch"),
+    ):
+        if flag and cap not in caps:
+            caps.append(cap)
+    return caps
 
-    hal_mod = types.ModuleType("hal")
-    hal_mod.board_info = lambda: {
-        "board_id": board_id,
-        "board_name": preset["board_name"],
-        "chip": preset["chip"],
-        "hw_revision": "sim",
-        "kernel_version": "0.1.0-sim",
-        "caps": list(caps),
-    }
-    hal_mod.has_cap = lambda c: c in caps
-    hal_mod.display_info = lambda: {
-        "present": w > 0 and h > 0,
-        "controller": preset["controller"],
-        "width": w,
-        "height": h,
-        "color_mode": preset["color_mode"],
-        "shape": preset["shape"],
-    }
-    hal_mod.input_info = lambda: dict(inp)
 
-    def _blit(buf, x, y, bw, bh):
-        env.blits.append((x, y, bw, bh))
-        mv = memoryview(buf)
-        for row in range(bh):
-            src_off = row * bw * 2
-            dst_off = ((y + row) * w + x) * 2
-            env.screen[dst_off : dst_off + bw * 2] = mv[src_off : src_off + bw * 2]
-
-    hal_mod.display_blit = _blit
-    hal_mod.display_fill = lambda _c: None
-    hal_mod.display_backlight = lambda pct: setattr(env, "backlight", int(pct))
-    hal_mod.display_sleep = lambda en=True: (setattr(env, "display_sleeping", bool(en)) or True)
-    hal_mod.input_poll = lambda: env.input_queue.pop(0) if env.input_queue else None
-    hal_mod.boot_btn_pressed = lambda: False
-    hal_mod.beep = lambda f=880, ms=45, v=40: env.beeps.append((f, ms, v))
-    hal_mod.power_status = lambda: {"present": True, "battery_mv": 4050, "battery_pct": 88, "charging": False}
-    hal_mod.mem_info = lambda: {
-        "heap_free_bytes": 196 * 1024,
-        "heap_min_free_bytes": 160 * 1024,
-        "psram_free_bytes": (6 * 1024 * 1024) if preset.get("psram") else 0,
-    }
-    hal_mod.describe = lambda: {**hal_mod.board_info(), "display": hal_mod.display_info(), "memory": hal_mod.mem_info()}
-    hal_mod.pm_configure = lambda max_mhz=240, min_mhz=80, light_sleep=False: {
-        "max_mhz": int(max_mhz or 240),
-        "min_mhz": int(min_mhz or 80),
-        "light_sleep": bool(light_sleep),
-    }
-    hal_mod.pm_locks = lambda dump=False: {"enabled": True, "locks": []}
-    hal_mod.light_sleep = lambda ms=100: int(ms)
-    hal_mod.deep_sleep = lambda ms=0: None
-    hal_mod.vibrate = lambda pct=50, duration_ms=40: True
-    hal_mod.coredump_info = lambda: {"enabled": True, "present": False, "size": 0, "format": "elf"}
-    hal_mod.coredump_read = lambda offset=0, length=64: b""
-    hal_mod.coredump_erase = lambda: True
-    hal_mod.sd_init = lambda freq_khz=16000: {"mounted": True, "size_mb": 16384}
-    hal_mod.sd_info = lambda: {"present": "sdcard" in caps, "mounted": "sdcard" in caps, "size_mb": 16384}
-    hal_mod.mdns_start = lambda hostname, instance_name=None, services=None: True
-    hal_mod.mdns_stop = lambda: True
-    hal_mod.i2c_scan = lambda port=0: [0x28, 0x38, 0x51] if port == 0 else [0x43]
-
-    # Phase 4 Wireless + Wired (Ethernet / USB-NCM / CAN / RS-485) loopback mocks
-    sim_w = {
+def _new_sim_state() -> dict[str, Any]:
+    return {
         "region": "EU868",
         "freq_hz": 868100000,
         "power_dbm": 14,
@@ -298,7 +301,14 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
         "espnow_queue": [],
         "nfc_tags": [b"\x04\xab\xcd\x12"],
         "ir_tx": [],
-        "gnss_fix": {"valid": True, "quality": 2, "sats": 8, "lat_e7": 474979120, "lon_e7": 190402350, "alt_mm": 102000},
+        "gnss_fix": {
+            "valid": True,
+            "quality": 2,
+            "sats": 8,
+            "lat_e7": 474979120,
+            "lon_e7": 190402350,
+            "alt_mm": 102000,
+        },
         "z_queue": [],
         "audio_open": False,
         "audio_buf": bytearray(),
@@ -326,16 +336,83 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
         "last_route": "wifi_sta",
         "app_handles": 0,
     }
-    env.wireless = sim_w  # type: ignore[attr-defined]
-    env.wired = sim_w  # type: ignore[attr-defined]
 
-    def _mk_sub(name, attrs):
-        m = types.ModuleType(name)
-        for k, v in attrs.items():
-            setattr(m, k, v)
-        return m
 
-    def _active_route():
+def _attach_core_hal(
+    hal_mod: types.ModuleType,
+    env: SimEnvironment,
+    caps: list[str],
+    inp: dict[str, Any],
+) -> None:
+    preset = env.preset
+    w = int(preset["width"])
+    h = int(preset["height"])
+
+    hal_mod.board_info = lambda: {  # type: ignore[attr-defined]
+        "board_id": env.board_id,
+        "board_name": preset["board_name"],
+        "chip": preset["chip"],
+        "hw_revision": "sim",
+        "kernel_version": "0.1.0-sim",
+        "caps": list(caps),
+    }
+    hal_mod.has_cap = lambda c: c in caps  # type: ignore[attr-defined]
+    hal_mod.display_info = lambda: {  # type: ignore[attr-defined]
+        "present": w > 0 and h > 0,
+        "controller": preset["controller"],
+        "width": w,
+        "height": h,
+        "color_mode": preset["color_mode"],
+        "shape": preset["shape"],
+    }
+    hal_mod.input_info = lambda: dict(inp)  # type: ignore[attr-defined]
+
+    def _blit(buf, x, y, bw, bh):
+        env.blits.append((x, y, bw, bh))
+        mv = memoryview(buf)
+        for row in range(bh):
+            src_off = row * bw * 2
+            dst_off = ((y + row) * w + x) * 2
+            env.screen[dst_off : dst_off + bw * 2] = mv[src_off : src_off + bw * 2]
+
+    hal_mod.display_blit = _blit  # type: ignore[attr-defined]
+    hal_mod.display_fill = lambda _c: None  # type: ignore[attr-defined]
+    hal_mod.display_backlight = lambda pct: setattr(env, "backlight", int(pct))  # type: ignore[attr-defined]
+    hal_mod.display_sleep = lambda en=True: (setattr(env, "display_sleeping", bool(en)) or True)  # type: ignore[attr-defined]
+    hal_mod.input_poll = lambda: env.input_queue.pop(0) if env.input_queue else None  # type: ignore[attr-defined]
+    hal_mod.boot_btn_pressed = lambda: False  # type: ignore[attr-defined]
+    hal_mod.beep = lambda f=880, ms=45, v=40: env.beeps.append((f, ms, v))  # type: ignore[attr-defined]
+    hal_mod.power_status = lambda: {"present": True, "battery_mv": 4050, "battery_pct": 88, "charging": False}  # type: ignore[attr-defined]
+    hal_mod.mem_info = lambda: {  # type: ignore[attr-defined]
+        "heap_free_bytes": 196 * 1024,
+        "heap_min_free_bytes": 160 * 1024,
+        "psram_free_bytes": (6 * 1024 * 1024) if preset.get("psram") else 0,
+    }
+    hal_mod.pm_configure = lambda max_mhz=240, min_mhz=80, light_sleep=False: {  # type: ignore[attr-defined]
+        "max_mhz": int(max_mhz or 240),
+        "min_mhz": int(min_mhz or 80),
+        "light_sleep": bool(light_sleep),
+    }
+    hal_mod.pm_locks = lambda dump=False: {"enabled": True, "locks": []}  # type: ignore[attr-defined]
+    hal_mod.light_sleep = lambda ms=100: int(ms)  # type: ignore[attr-defined]
+    hal_mod.deep_sleep = lambda ms=0: None  # type: ignore[attr-defined]
+    hal_mod.vibrate = lambda pct=50, duration_ms=40: True  # type: ignore[attr-defined]
+    hal_mod.coredump_info = lambda: {"enabled": True, "present": False, "size": 0, "format": "elf"}  # type: ignore[attr-defined]
+    hal_mod.coredump_read = lambda offset=0, length=64: b""  # type: ignore[attr-defined]
+    hal_mod.coredump_erase = lambda: True  # type: ignore[attr-defined]
+    hal_mod.sd_init = lambda freq_khz=16000: {"mounted": True, "size_mb": 16384}  # type: ignore[attr-defined]
+    hal_mod.sd_info = lambda: {"present": "sdcard" in caps, "mounted": "sdcard" in caps, "size_mb": 16384}  # type: ignore[attr-defined]
+    hal_mod.mdns_start = lambda hostname, instance_name=None, services=None: True  # type: ignore[attr-defined]
+    hal_mod.mdns_stop = lambda: True  # type: ignore[attr-defined]
+    hal_mod.i2c_scan = lambda port=0: [0x28, 0x38, 0x51] if port == 0 else [0x43]  # type: ignore[attr-defined]
+
+
+def _attach_net_hal(
+    hal_mod: types.ModuleType,
+    preset: dict[str, Any],
+    sim_w: dict[str, Any],
+) -> Callable[[], str]:
+    def _active_route() -> str:
         best_name = "none"
         best_prio = -1
         for nm, st in sim_w["net_ifaces"].items():
@@ -351,11 +428,8 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
         is_rmii = driver in ("lan8720", "ip101", "rtl8201", "dp83848", "ksz8041")
         if is_rmii and preset["chip"] != "esp32":
             raise OSError(95, "RMII EMAC requires classic esp32")
-        key = "eth_rmii" if is_rmii else "eth_spi"
-        st = sim_w["net_ifaces"][key]
-        st["present"] = True
-        st["link_up"] = True
-        st["has_ip"] = True
+        st = sim_w["net_ifaces"]["eth_rmii" if is_rmii else "eth_spi"]
+        st["present"] = st["link_up"] = st["has_ip"] = True
         st["ip"] = "10.10.0.25" if kw.get("dhcp", True) else st["ip"]
         _active_route()
         return True
@@ -363,9 +437,7 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
     def _net_detach_eth():
         for key in ("eth_spi", "eth_rmii"):
             st = sim_w["net_ifaces"][key]
-            st["present"] = False
-            st["link_up"] = False
-            st["has_ip"] = False
+            st["present"] = st["link_up"] = st["has_ip"] = False
             st["ip"] = "0.0.0.0"
         _active_route()
         return True
@@ -374,9 +446,7 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
         if preset["chip"] != "esp32s3":
             raise OSError(95, "USB-NCM requires esp32s3 USB-OTG")
         st = sim_w["net_ifaces"]["usb_ncm"]
-        st["present"] = True
-        st["link_up"] = True
-        st["has_ip"] = True
+        st["present"] = st["link_up"] = st["has_ip"] = True
         st["ip"] = "192.168.7.2"
         _active_route()
         return True
@@ -404,6 +474,35 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
         _active_route()
         return True
 
+    hal_mod.net = _mk_sub(  # type: ignore[attr-defined]
+        "hal.net",
+        {
+            "coex": lambda _p="balance": True,
+            "twt": lambda _en=True, _w=1000, _m=10: True,
+            "status": lambda: {
+                "owner": "os",
+                "wifi6_twt": preset["chip"] == "esp32c6",
+                "coex": True,
+                "active_route": _active_route(),
+            },
+            "attach_eth": _net_attach_eth,
+            "detach_eth": _net_detach_eth,
+            "attach_usb_ncm": _net_attach_usb_ncm,
+            "set_priority": _net_set_priority,
+            "set_bridge_ifaces": _net_set_bridge_ifaces,
+            "set_static_ip": _net_set_static_ip,
+            "interfaces": lambda: {k: dict(v) for k, v in sim_w["net_ifaces"].items()},
+            "active_route": _active_route,
+        },
+    )
+    return _active_route
+
+
+def _attach_wireless_hal(
+    hal_mod: types.ModuleType,
+    preset: dict[str, Any],
+    sim_w: dict[str, Any],
+) -> None:
     def _rf_send(data, _to=2000):
         b = bytes(data)
         sim_w["rf_queue"].append((b, -42, 9))
@@ -419,6 +518,12 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
             meta["rssi"] = rssi
             meta["snr"] = snr
         return n
+
+    def _rf_set_freq(hz):
+        if sim_w["region"] == "EU868" and not (863000000 <= hz <= 870000000):
+            raise OSError(1, "EU868 frequency out of band")
+        sim_w["freq_hz"] = int(hz)
+        return True
 
     def _espnow_send(mac, data):
         b = bytes(data)
@@ -444,61 +549,22 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
         buf[:n] = uid[:n]
         return n
 
-    def _rf_set_freq(hz):
-        if sim_w["region"] == "EU868" and not (863000000 <= hz <= 870000000):
-            raise OSError(1, "EU868 frequency out of band")
-        sim_w["freq_hz"] = int(hz)
-        return True
-
-    def _wired_reset_app():
-        released = 0
-        if sim_w["can_active"]:
-            sim_w["can_active"] = False
-            sim_w["can_driver"] = "none"
-            sim_w["can_queue"].clear()
-            released += 1
-        if sim_w["rs485_active"]:
-            sim_w["rs485_active"] = False
-            sim_w["rs485_queue"].clear()
-            released += 1
-        return released
-
-    def _reset_app():
-        n = sim_w["app_handles"] + _wired_reset_app()
-        sim_w["app_handles"] = 0
-        sim_w["rf_queue"].clear()
-        sim_w["espnow_queue"].clear()
+    def _nfc_read_block(block, buf):
+        # Block 4 returns a valid NDEF URI record (`https://sdk.pylotos.org`) for demos
+        sample = bytes([0xD1, 0x01, 16, ord("U"), 0x04]) + b"sdk.pylotos.org"
+        padded = sample + b"\x00" * max(0, len(buf) - len(sample))
+        n = min(len(padded), len(buf))
+        buf[:n] = padded[:n] if block == 4 else b"\x00" * n
         return n
 
-    hal_mod.net = _mk_sub(
-        "hal.net",
-        {
-            "coex": lambda _p="balance": True,
-            "twt": lambda _en=True, _w=1000, _m=10: True,
-            "status": lambda: {
-                "owner": "os",
-                "wifi6_twt": preset["chip"] == "esp32c6",
-                "coex": True,
-                "active_route": _active_route(),
-            },
-            "attach_eth": _net_attach_eth,
-            "detach_eth": _net_detach_eth,
-            "attach_usb_ncm": _net_attach_usb_ncm,
-            "set_priority": _net_set_priority,
-            "set_bridge_ifaces": _net_set_bridge_ifaces,
-            "set_static_ip": _net_set_static_ip,
-            "interfaces": lambda: {k: dict(v) for k, v in sim_w["net_ifaces"].items()},
-            "active_route": _active_route,
-        },
-    )
-    hal_mod.ble = _mk_sub(
+    hal_mod.ble = _mk_sub(  # type: ignore[attr-defined]
         "hal.ble",
         {
             "coded_phy": lambda _en=True, _s8=True: True,
             "status": lambda: {"stack": "nimble", "enabled": True, "coded_phy": preset["chip"] != "esp32"},
         },
     )
-    hal_mod.espnow = _mk_sub(
+    hal_mod.espnow = _mk_sub(  # type: ignore[attr-defined]
         "hal.espnow",
         {
             "open": lambda: (sim_w.__setitem__("app_handles", sim_w["app_handles"] + 1) or True),
@@ -510,7 +576,7 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
             "stats": lambda: {"active": True, "queued": len(sim_w["espnow_queue"])},
         },
     )
-    hal_mod.rf = _mk_sub(
+    hal_mod.rf = _mk_sub(  # type: ignore[attr-defined]
         "hal.rf",
         {
             "open": lambda: (sim_w.__setitem__("app_handles", sim_w["app_handles"] + 1) or True),
@@ -530,18 +596,53 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
             "stats": lambda: {"active": True, "queued": len(sim_w["rf_queue"])},
         },
     )
+    hal_mod.nfc = _mk_sub(  # type: ignore[attr-defined]
+        "hal.nfc",
+        {
+            "open": lambda: True,
+            "attach": lambda _drv, **_kw: True,
+            "detach": lambda: True,
+            "poll_tag_into": _nfc_poll_into,
+            "read_block": _nfc_read_block,
+            "write_block": lambda _b, _d: True,
+            "sleep": lambda: True,
+        },
+    )
+    hal_mod.ir = _mk_sub(  # type: ignore[attr-defined]
+        "hal.ir",
+        {
+            "open": lambda *_a, **_kw: True,
+            "close": lambda: True,
+            "tx_nec": lambda a, c: (sim_w["ir_tx"].append((a, c)) or True),
+            "tx_pulses": lambda p, _c=38000: (sim_w["ir_tx"].append(bytes(p)) or True),
+            "rx_into": lambda _buf: 0,
+        },
+    )
+    hal_mod.gnss = _mk_sub(  # type: ignore[attr-defined]
+        "hal.gnss",
+        {
+            "open": lambda *_a, **_kw: True,
+            "close": lambda: True,
+            "poll": lambda: dict(sim_w["gnss_fix"]),
+        },
+    )
+    hal_mod.ieee802154 = _mk_sub(  # type: ignore[attr-defined]
+        "hal.ieee802154",
+        {
+            "open": lambda *_a, **_kw: True,
+            "close": lambda: True,
+            "send": lambda f: (sim_w["z_queue"].append(bytes(f)) or len(f)),
+            "recv_into": lambda buf, _m=None: 0,
+        },
+    )
 
-    def _nfc_read_block(block, buf):
-        # Block 4 returns a valid NDEF URI record (`https://sdk.pylotos.org`) for demos
-        sample = bytes([0xD1, 0x01, 16, ord("U"), 0x04]) + b"sdk.pylotos.org"
-        padded = sample + b"\x00" * max(0, len(buf) - len(sample))
-        n = min(len(padded), len(buf))
-        if block == 4:
-            buf[:n] = padded[:n]
-        else:
-            buf[:n] = b"\x00" * n
-        return n
 
+def _attach_wired_and_periph_hal(
+    hal_mod: types.ModuleType,
+    preset: dict[str, Any],
+    sim_w: dict[str, Any],
+    active_route: Callable[[], str],
+) -> None:
     def _can_open(driver=None, **_kw):
         sim_w["can_active"] = True
         sim_w["can_driver"] = str(driver or "twai")
@@ -606,46 +707,24 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
         del q[:n]
         return n
 
-    hal_mod.nfc = _mk_sub(
-        "hal.nfc",
-        {
-            "open": lambda: True,
-            "attach": lambda _drv, **_kw: True,
-            "detach": lambda: True,
-            "poll_tag_into": _nfc_poll_into,
-            "read_block": _nfc_read_block,
-            "write_block": lambda _b, _d: True,
-            "sleep": lambda: True,
-        },
-    )
-    hal_mod.ir = _mk_sub(
-        "hal.ir",
-        {
-            "open": lambda *_a, **_kw: True,
-            "close": lambda: True,
-            "tx_nec": lambda a, c: (sim_w["ir_tx"].append((a, c)) or True),
-            "tx_pulses": lambda p, _c=38000: (sim_w["ir_tx"].append(bytes(p)) or True),
-            "rx_into": lambda _buf: 0,
-        },
-    )
-    hal_mod.gnss = _mk_sub(
-        "hal.gnss",
-        {
-            "open": lambda *_a, **_kw: True,
-            "close": lambda: True,
-            "poll": lambda: dict(sim_w["gnss_fix"]),
-        },
-    )
-    hal_mod.ieee802154 = _mk_sub(
-        "hal.ieee802154",
-        {
-            "open": lambda *_a, **_kw: True,
-            "close": lambda: True,
-            "send": lambda f: (sim_w["z_queue"].append(bytes(f)) or len(f)),
-            "recv_into": lambda buf, _m=None: 0,
-        },
-    )
-    hal_mod.can = _mk_sub(
+    def _wired_reset_app():
+        released = 0
+        if sim_w["can_active"]:
+            _can_close()
+            released += 1
+        if sim_w["rs485_active"]:
+            _rs485_close()
+            released += 1
+        return released
+
+    def _reset_app():
+        n = sim_w["app_handles"] + _wired_reset_app()
+        sim_w["app_handles"] = 0
+        sim_w["rf_queue"].clear()
+        sim_w["espnow_queue"].clear()
+        return n
+
+    hal_mod.can = _mk_sub(  # type: ignore[attr-defined]
         "hal.can",
         {
             "open": _can_open,
@@ -666,7 +745,7 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
             },
         },
     )
-    hal_mod.rs485 = _mk_sub(
+    hal_mod.rs485 = _mk_sub(  # type: ignore[attr-defined]
         "hal.rs485",
         {
             "open": _rs485_open,
@@ -686,14 +765,14 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
             },
         },
     )
-    hal_mod.wireless_reset_app_handles = _reset_app
-    hal_mod.wired_reset_app_handles = _wired_reset_app
-    hal_mod.describe = lambda: {
+    hal_mod.wireless_reset_app_handles = _reset_app  # type: ignore[attr-defined]
+    hal_mod.wired_reset_app_handles = _wired_reset_app  # type: ignore[attr-defined]
+    hal_mod.describe = lambda: {  # type: ignore[attr-defined]
         **hal_mod.board_info(),
         "display": hal_mod.display_info(),
         "memory": hal_mod.mem_info(),
         "wired": {
-            "active_route": _active_route(),
+            "active_route": active_route(),
             "failover_count": sim_w["failover_count"],
             "can_active": sim_w["can_active"],
             "rs485_active": sim_w["rs485_active"],
@@ -701,304 +780,288 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
             "usb_ncm_capable": preset["chip"] == "esp32s3",
         },
     }
-    hal_mod.audio_open = lambda sample_rate=16000, channels=2, enable_rx=False, volume_pct=80: (
+    hal_mod.audio_open = lambda sample_rate=16000, channels=2, enable_rx=False, volume_pct=80: (  # type: ignore[attr-defined]
         sim_w.__setitem__("audio_open", True)
         or sim_w.__setitem__("audio_rate", int(sample_rate))
         or sim_w.__setitem__("audio_rx", bool(enable_rx))
         or True
     )
-    hal_mod.audio_write = lambda pcm, timeout_ms=20: (sim_w["audio_buf"].extend(pcm) or len(pcm))
-    hal_mod.audio_read_into = lambda buf, timeout_ms=20: 0
-    hal_mod.audio_set_volume = lambda volume_pct: True
-    hal_mod.audio_close = lambda: (sim_w.__setitem__("audio_open", False) or True)
-    hal_mod.audio_info = lambda: {
+    hal_mod.audio_write = lambda pcm, timeout_ms=20: (sim_w["audio_buf"].extend(pcm) or len(pcm))  # type: ignore[attr-defined]
+    hal_mod.audio_read_into = lambda buf, timeout_ms=20: 0  # type: ignore[attr-defined]
+    hal_mod.audio_set_volume = lambda volume_pct: True  # type: ignore[attr-defined]
+    hal_mod.audio_close = lambda: (sim_w.__setitem__("audio_open", False) or True)  # type: ignore[attr-defined]
+    hal_mod.audio_info = lambda: {  # type: ignore[attr-defined]
         "open": sim_w["audio_open"],
         "full_duplex": bool(sim_w.get("audio_rx", False)),
         "sample_rate": int(sim_w.get("audio_rate", 16000)),
     }
-    hal_mod.ulp_info = lambda: {"supported": preset["chip"] in ("esp32s3", "esp32c6"), "enabled": False, "arch": "sim"}
-    hal_mod.ulp_load = lambda b: len(b)
-    hal_mod.ulp_run = lambda period_us=1000000, wake_deep_sleep=True: True
-    hal_mod.ulp_stop = lambda: True
-    hal_mod.ulp_write_shared = lambda i, v: (sim_w["ulp_shared"].__setitem__(i, int(v)) or True)
-    hal_mod.ulp_read_shared = lambda i: sim_w["ulp_shared"][i]
-    hal_mod.usb_info = lambda: {"otg_capable": preset["chip"] == "esp32s3", "mode": "serial_jtag", "edge_ai": False}
-    hal_mod.can_init = lambda tx_gpio=1, rx_gpio=2, bitrate_bps=500000, listen_only=False: _can_open("twai")
-    hal_mod.can_deinit = _can_close
-    hal_mod.can_send = lambda arb_id, data, extended=False, rtr=False, timeout_ms=50: _can_send(arb_id, data, extended, rtr)
-    hal_mod.can_recv_into = _can_recv_into
+    hal_mod.ulp_info = lambda: {"supported": preset["chip"] in ("esp32s3", "esp32c6"), "enabled": False, "arch": "sim"}  # type: ignore[attr-defined]
+    hal_mod.ulp_load = lambda b: len(b)  # type: ignore[attr-defined]
+    hal_mod.ulp_run = lambda period_us=1000000, wake_deep_sleep=True: True  # type: ignore[attr-defined]
+    hal_mod.ulp_stop = lambda: True  # type: ignore[attr-defined]
+    hal_mod.ulp_write_shared = lambda i, v: (sim_w["ulp_shared"].__setitem__(i, int(v)) or True)  # type: ignore[attr-defined]
+    hal_mod.ulp_read_shared = lambda i: sim_w["ulp_shared"][i]  # type: ignore[attr-defined]
+    hal_mod.usb_info = lambda: {"otg_capable": preset["chip"] == "esp32s3", "mode": "serial_jtag", "edge_ai": False}  # type: ignore[attr-defined]
+    hal_mod.can_init = lambda tx_gpio=1, rx_gpio=2, bitrate_bps=500000, listen_only=False: _can_open("twai")  # type: ignore[attr-defined]
+    hal_mod.can_deinit = _can_close  # type: ignore[attr-defined]
+    hal_mod.can_send = lambda arb_id, data, extended=False, rtr=False, timeout_ms=50: _can_send(arb_id, data, extended, rtr)  # type: ignore[attr-defined]
+    hal_mod.can_recv_into = _can_recv_into  # type: ignore[attr-defined]
 
+
+def _build_hal_module(env: SimEnvironment) -> types.ModuleType:
+    hal_mod = types.ModuleType("hal")
+    inp = dict(env.preset["input"])
+    caps = _derive_caps(env.preset, inp)
+    sim_w = _new_sim_state()
+    env.wireless = sim_w  # type: ignore[attr-defined]
+    env.wired = sim_w  # type: ignore[attr-defined]
+    _attach_core_hal(hal_mod, env, caps, inp)
+    active_route = _attach_net_hal(hal_mod, env.preset, sim_w)
+    _attach_wireless_hal(hal_mod, env.preset, sim_w)
+    _attach_wired_and_periph_hal(hal_mod, env.preset, sim_w, active_route)
+    return hal_mod
+
+
+def _build_runtime_modules(
+    env: SimEnvironment,
+) -> tuple[types.ModuleType, types.ModuleType, types.ModuleType]:
     fb_mod = types.ModuleType("framebuf")
-    fb_mod.RGB565 = 1
-    fb_mod.FrameBuffer = SimFrameBuffer
+    fb_mod.RGB565 = 1  # type: ignore[attr-defined]
+    fb_mod.FrameBuffer = SimFrameBuffer  # type: ignore[attr-defined]
 
     sys_web_mod = types.ModuleType("sys_web")
-    sys_web_mod.publish_ui = lambda rev, raw: (env.published_ui.append((rev, bytes(raw))) is None)
-    sys_web_mod.poll_event = lambda: None
+    sys_web_mod.publish_ui = lambda rev, raw: (env.published_ui.append((rev, bytes(raw))) is None)  # type: ignore[attr-defined]
+    sys_web_mod.poll_event = lambda: None  # type: ignore[attr-defined]
 
     sys_ota_mod = types.ModuleType("sys_ota")
-    sys_ota_mod.status = lambda: {
+    sys_ota_mod.status = lambda: {  # type: ignore[attr-defined]
         "ota_schema": "asym-v1",
         "running_partition": "ota_0",
         "boot_confirmed": True,
         "boot_fails": 0,
         "recovery_present": True,
     }
-    sys_ota_mod.confirm_boot = lambda: None
+    sys_ota_mod.confirm_boot = lambda: None  # type: ignore[attr-defined]
+    return fb_mod, sys_web_mod, sys_ota_mod
 
-    sys.modules["hal"] = hal_mod
-    sys.modules["framebuf"] = fb_mod
-    sys.modules["sys_web"] = sys_web_mod
-    sys.modules.setdefault("sys_ota", sys_ota_mod)
 
-    # Lightweight standalone `pylotos.events` & `pylotos.services` mocks when running outside OS repo
-    if "pylotos.events" not in sys.modules:
-        ev_mod = types.ModuleType("pylotos.events")
-        ev_subs: dict[str, list[Any]] = {}
-        ev_last: dict[str, Any] = {
-            "wifi.changed": {"connected": True, "ip": "192.168.1.42", "rssi": -54},
-            "power.battery": {"battery_pct": 88, "charging": False},
-            "ota.state": {"schema": "asym-v1", "confirmed": True},
-        }
-        ev_stats = {"published": 3, "delivered": 0}
+def _make_events_mod() -> types.ModuleType:
+    ev_mod = types.ModuleType("pylotos.events")
+    ev_subs: dict[str, list[Any]] = {}
+    ev_last: dict[str, Any] = {
+        "wifi.changed": {"connected": True, "ip": "192.168.1.42", "rssi": -54},
+        "power.battery": {"battery_pct": 88, "charging": False},
+        "ota.state": {"schema": "asym-v1", "confirmed": True},
+    }
+    ev_stats = {"published": 3, "delivered": 0}
 
-        class _SimSub:
-            def __init__(self, topic: str, fn: Any) -> None:
-                self.topic = topic
-                self._fn = fn
+    class _SimSub:
+        def __init__(self, topic: str, fn: Any) -> None:
+            self.topic = topic
+            self._fn = fn
 
-            def unsubscribe(self) -> None:
-                lst = ev_subs.get(self.topic, [])
-                if self._fn in lst:
-                    lst.remove(self._fn)
+        def unsubscribe(self) -> None:
+            lst = ev_subs.get(self.topic, [])
+            if self._fn in lst:
+                lst.remove(self._fn)
 
-        class _SimEventBus:
-            def subscribe(self, topic: str, handler: Any) -> _SimSub:
-                ev_subs.setdefault(topic, []).append(handler)
-                return _SimSub(topic, handler)
+    class _SimEventBus:
+        def subscribe(self, topic: str, handler: Any) -> _SimSub:
+            ev_subs.setdefault(topic, []).append(handler)
+            return _SimSub(topic, handler)
 
-            def unsubscribe(self, topic: str, handler: Any) -> bool:
-                lst = ev_subs.get(topic, [])
-                if handler in lst:
-                    lst.remove(handler)
-                    return True
-                return False
-
-            def publish(self, topic: str, payload: Any = None) -> int:
-                ev_last[topic] = payload
-                ev_stats["published"] += 1
-                cnt = 0
-                for fn in list(ev_subs.get(topic, [])):
-                    fn(topic, payload)
-                    cnt += 1
-                ev_stats["delivered"] += cnt
-                return cnt
-
-            def last(self, topic: str, default: Any = None) -> Any:
-                return ev_last.get(topic, default)
-
-            def topics(self) -> tuple[str, ...]:
-                return tuple(sorted(set(ev_last.keys()) | set(ev_subs.keys())))
-
-            def clear(self, topic: str | None = None) -> None:
-                if topic is None:
-                    ev_subs.clear()
-                    ev_last.clear()
-                else:
-                    ev_subs.pop(topic, None)
-                    ev_last.pop(topic, None)
-
-            def stats(self) -> dict[str, int]:
-                return dict(ev_stats)
-
-        ev_mod.TOPIC_WIFI_CHANGED = "wifi.changed"  # type: ignore[attr-defined]
-        ev_mod.TOPIC_POWER_BATTERY = "power.battery"  # type: ignore[attr-defined]
-        ev_mod.TOPIC_INPUT_HOTKEY = "input.hotkey"  # type: ignore[attr-defined]
-        ev_mod.TOPIC_SENSOR_IMU = "sensor.imu"  # type: ignore[attr-defined]
-        ev_mod.TOPIC_OTA_STATE = "ota.state"  # type: ignore[attr-defined]
-        ev_mod.TOPIC_APP_STARTED = "app.started"  # type: ignore[attr-defined]
-        ev_mod.TOPIC_APP_STOPPED = "app.stopped"  # type: ignore[attr-defined]
-        ev_mod.TOPIC_SERVICE_STATE = "service.state"  # type: ignore[attr-defined]
-        ev_mod.events = _SimEventBus()  # type: ignore[attr-defined]
-        sys.modules["pylotos.events"] = ev_mod
-
-    if "pylotos.services" not in sys.modules:
-        svc_mod = types.ModuleType("pylotos.services")
-        sim_svcs = [
-            {"name": "mqtt_ha", "autostart": True, "running": True, "restarts": 0},
-            {"name": "env_sampler", "autostart": True, "running": True, "restarts": 0},
-        ]
-
-        class _SimServiceMgr:
-            def discover(self) -> list[dict[str, Any]]:
-                return list(sim_svcs)
-
-            def list_services(self) -> list[dict[str, Any]]:
-                return list(sim_svcs)
-
-            def status(self, name: str | None = None) -> dict[str, Any]:
-                if name:
-                    for item in sim_svcs:
-                        if item["name"] == name:
-                            return dict(item)
-                    return {"name": name, "running": False}
-                return {"count": len(sim_svcs), "running": sum(1 for s in sim_svcs if s["running"])}
-
-        svc_mod.services = _SimServiceMgr()  # type: ignore[attr-defined]
-        sys.modules["pylotos.services"] = svc_mod
-
-    if "pylotos.app_config" not in sys.modules:
-        ac_mod = types.ModuleType("pylotos.app_config")
-        ac_store: dict[str, dict[str, Any]] = {}
-
-        def _ac_load(defaults: dict[str, Any] | None = None, app_name: str | None = None) -> dict[str, Any]:
-            base = dict(defaults or {})
-            base.update(ac_store.get(app_name or "default", {}))
-            return base
-
-        def _ac_save(data: dict[str, Any], app_name: str | None = None) -> dict[str, Any]:
-            ac_store[app_name or "default"] = dict(data)
-            return dict(data)
-
-        ac_mod.load = _ac_load  # type: ignore[attr-defined]
-        ac_mod.save = _ac_save  # type: ignore[attr-defined]
-        sys.modules["pylotos.app_config"] = ac_mod
-
-    if "pylotos.policy" not in sys.modules:
-        pol_mod = types.ModuleType("pylotos.policy")
-        pol_mod.ALLOW = "allow"  # type: ignore[attr-defined]
-        pol_mod.ASK = "ask"  # type: ignore[attr-defined]
-        pol_mod.DENY = "deny"  # type: ignore[attr-defined]
-
-        def _pol_eval(action: str, target: str | None = None, source: str = "lan") -> tuple[str, str]:
-            t = str(target or "").lower()
-            if source != "local" and any(t.endswith(s) for s in ("_pass", "_key", "_token", "_secret", "_pin")):
-                return ("deny", "protected credential cannot be read remotely")
-            if source == "local" or action in ("board.describe", "sys.mem", "apps.list", "ota.info"):
-                return ("allow", "read-only or local action")
-            return ("ask", "on-device confirmation required")
-
-        pol_mod.evaluate = _pol_eval  # type: ignore[attr-defined]
-        pol_mod.is_interface_allowed = lambda iface, allowed=None: (  # type: ignore[attr-defined]
-            True if not allowed else str(iface) in allowed
-        )
-        sys.modules["pylotos.policy"] = pol_mod
-
-    if "pylotos.overlays" not in sys.modules:
-        ov_mod = types.ModuleType("pylotos.overlays")
-        builtin_ov = {
-            "cardputer_adv_cap_lora1262": {
-                "id": "cardputer_adv_cap_lora1262",
-                "name": "Cardputer ADV Cap LoRa-1262",
-                "subsystem": "rf",
-                "driver": "sx1262",
-                "port": "ext_cap",
-            },
-            "grove_nfc_ws1850s": {
-                "id": "grove_nfc_ws1850s",
-                "name": "M5Stack RFID2 Unit (WS1850S)",
-                "subsystem": "nfc",
-                "driver": "ws1850s",
-                "port": "grove_a",
-            },
-            "grove_gnss_uart": {
-                "id": "grove_gnss_uart",
-                "name": "Grove GPS/GNSS Unit",
-                "subsystem": "gnss",
-                "driver": "uart_gnss",
-                "port": "grove_a",
-            },
-            "m5stack_lan_w5500": {
-                "id": "m5stack_lan_w5500",
-                "name": "M5Stack LAN Base/Module (W5500 SPI Ethernet)",
-                "subsystem": "eth",
-                "driver": "w5500",
-                "port": "mbus",
-            },
-            "grove_can_twai": {
-                "id": "grove_can_twai",
-                "name": "M5Stack CAN Unit (Native TWAI Transceiver)",
-                "subsystem": "can",
-                "driver": "twai",
-                "port": "grove_b",
-            },
-            "grove_rs485_unit": {
-                "id": "grove_rs485_unit",
-                "name": "M5Stack RS485 Unit (Hardware DE/RE Half-Duplex)",
-                "subsystem": "rs485",
-                "driver": "uart_rs485",
-                "port": "grove_c",
-            },
-        }
-        ov_mod.BUILTIN_OVERLAYS = builtin_ov  # type: ignore[attr-defined]
-        ov_mod.load_overlays = lambda base_dir=None: dict(builtin_ov)  # type: ignore[attr-defined]
-        ov_mod.apply_overlay = lambda oid, base_dir=None, persist=False: dict(builtin_ov.get(oid, {"id": oid}))  # type: ignore[attr-defined]
-        ov_mod.remove_overlay = lambda oid: True  # type: ignore[attr-defined]
-        sys.modules["pylotos.overlays"] = ov_mod
-
-    if "pylotos.app_store" not in sys.modules:
-        st_mod = types.ModuleType("pylotos.app_store")
-        st_mod.vfs_stats = lambda: {"total_bytes": 4194304, "free_bytes": 3670016, "used_bytes": 524288}  # type: ignore[attr-defined]
-        st_mod.check_quota = lambda extra_bytes=0, quota_kb=512: {  # type: ignore[attr-defined]
-            "ok": True,
-            "used_bytes": 32768,
-            "limit_bytes": int(quota_kb or 512) * 1024,
-        }
-        sys.modules["pylotos.app_store"] = st_mod
-
-    if "pylotos.mqtt_ha" not in sys.modules:
-        mq_mod = types.ModuleType("pylotos.mqtt_ha")
-        mq_mod.build_ha_discovery_messages = lambda node_id=None, prefix="homeassistant": [  # type: ignore[attr-defined]
-            (f"{prefix}/sensor/pylotos_{node_id or board_id}/heap_free/config", '{"name":"Heap Free"}'),
-            (f"{prefix}/sensor/pylotos_{node_id or board_id}/uptime_s/config", '{"name":"Uptime"}'),
-        ]
-
-        class _SimMqttHa:
-            def __init__(self, host: str = "192.168.1.10", port: int = 1883, **kw: Any) -> None:
-                self.host = host
-                self.port = port
-                self.node_id = kw.get("node_id") or board_id
-                self.connected = False
-
-            async def connect(self) -> bool:
-                self.connected = True
+        def unsubscribe(self, topic: str, handler: Any) -> bool:
+            lst = ev_subs.get(topic, [])
+            if handler in lst:
+                lst.remove(handler)
                 return True
+            return False
 
-            async def publish_discovery(self) -> int:
-                return 2
+        def publish(self, topic: str, payload: Any = None) -> int:
+            ev_last[topic] = payload
+            ev_stats["published"] += 1
+            cnt = 0
+            for fn in list(ev_subs.get(topic, [])):
+                fn(topic, payload)
+                cnt += 1
+            ev_stats["delivered"] += cnt
+            return cnt
 
-            async def publish(self, topic: str, payload: Any, retain: bool = False) -> None:
-                _ = (topic, payload, retain)
+        def last(self, topic: str, default: Any = None) -> Any:
+            return ev_last.get(topic, default)
 
-            async def close(self) -> None:
-                self.connected = False
+        def topics(self) -> tuple[str, ...]:
+            return tuple(sorted(set(ev_last.keys()) | set(ev_subs.keys())))
 
-        mq_mod.MqttHaService = _SimMqttHa  # type: ignore[attr-defined]
-        sys.modules["pylotos.mqtt_ha"] = mq_mod
+        def clear(self, topic: str | None = None) -> None:
+            if topic is None:
+                ev_subs.clear()
+                ev_last.clear()
+            else:
+                ev_subs.pop(topic, None)
+                ev_last.pop(topic, None)
 
-    if "pylotos.modbus" not in sys.modules:
-        import struct as _struct
+        def stats(self) -> dict[str, int]:
+            return dict(ev_stats)
 
-        mb_mod = types.ModuleType("pylotos.modbus")
+    ev_mod.TOPIC_WIFI_CHANGED = "wifi.changed"  # type: ignore[attr-defined]
+    ev_mod.TOPIC_POWER_BATTERY = "power.battery"  # type: ignore[attr-defined]
+    ev_mod.TOPIC_INPUT_HOTKEY = "input.hotkey"  # type: ignore[attr-defined]
+    ev_mod.TOPIC_SENSOR_IMU = "sensor.imu"  # type: ignore[attr-defined]
+    ev_mod.TOPIC_OTA_STATE = "ota.state"  # type: ignore[attr-defined]
+    ev_mod.TOPIC_APP_STARTED = "app.started"  # type: ignore[attr-defined]
+    ev_mod.TOPIC_APP_STOPPED = "app.stopped"  # type: ignore[attr-defined]
+    ev_mod.TOPIC_SERVICE_STATE = "service.state"  # type: ignore[attr-defined]
+    ev_mod.events = _SimEventBus()  # type: ignore[attr-defined]
+    return ev_mod
 
-        def _crc16(data: bytes) -> int:
-            crc = 0xFFFF
-            for b in data:
-                crc ^= b
-                for _ in range(8):
-                    crc = ((crc >> 1) ^ 0xA001) if (crc & 1) else (crc >> 1)
-            return crc & 0xFFFF
 
-        def _rtu_frame(uid: int, fc: int, pdu: bytes) -> bytes:
-            body = bytes((uid & 0xFF, fc & 0xFF)) + bytes(pdu)
-            return body + _struct.pack("<H", _crc16(body))
+def _make_services_mod() -> types.ModuleType:
+    svc_mod = types.ModuleType("pylotos.services")
+    sim_svcs = [
+        {"name": "mqtt_ha", "autostart": True, "running": True, "restarts": 0},
+        {"name": "env_sampler", "autostart": True, "running": True, "restarts": 0},
+    ]
 
-        mb_mod.modbus_crc16 = _crc16  # type: ignore[attr-defined]
-        mb_mod.build_read_holding_pdu = lambda addr, cnt: _struct.pack(">HH", addr & 0xFFFF, cnt & 0xFFFF)  # type: ignore[attr-defined]
-        mb_mod.build_rtu_frame = _rtu_frame  # type: ignore[attr-defined]
-        sys.modules["pylotos.modbus"] = mb_mod
+    class _SimServiceMgr:
+        def discover(self) -> list[dict[str, Any]]:
+            return list(sim_svcs)
 
-    # Keep already-imported `pylotos.*` runtime modules pointed at the active simulated `hal`
+        def list_services(self) -> list[dict[str, Any]]:
+            return list(sim_svcs)
+
+        def status(self, name: str | None = None) -> dict[str, Any]:
+            if name:
+                for item in sim_svcs:
+                    if item["name"] == name:
+                        return dict(item)
+                return {"name": name, "running": False}
+            return {"count": len(sim_svcs), "running": sum(1 for s in sim_svcs if s["running"])}
+
+    svc_mod.services = _SimServiceMgr()  # type: ignore[attr-defined]
+    return svc_mod
+
+
+def _make_app_config_mod() -> types.ModuleType:
+    ac_mod = types.ModuleType("pylotos.app_config")
+    ac_store: dict[str, dict[str, Any]] = {}
+
+    def _ac_load(defaults: dict[str, Any] | None = None, app_name: str | None = None) -> dict[str, Any]:
+        base = dict(defaults or {})
+        base.update(ac_store.get(app_name or "default", {}))
+        return base
+
+    def _ac_save(data: dict[str, Any], app_name: str | None = None) -> dict[str, Any]:
+        ac_store[app_name or "default"] = dict(data)
+        return dict(data)
+
+    ac_mod.load = _ac_load  # type: ignore[attr-defined]
+    ac_mod.save = _ac_save  # type: ignore[attr-defined]
+    return ac_mod
+
+
+def _make_policy_mod() -> types.ModuleType:
+    pol_mod = types.ModuleType("pylotos.policy")
+    pol_mod.ALLOW = "allow"  # type: ignore[attr-defined]
+    pol_mod.ASK = "ask"  # type: ignore[attr-defined]
+    pol_mod.DENY = "deny"  # type: ignore[attr-defined]
+
+    def _pol_eval(action: str, target: str | None = None, source: str = "lan") -> tuple[str, str]:
+        t = str(target or "").lower()
+        if source != "local" and any(t.endswith(s) for s in ("_pass", "_key", "_token", "_secret", "_pin")):
+            return ("deny", "protected credential cannot be read remotely")
+        if source == "local" or action in ("board.describe", "sys.mem", "apps.list", "ota.info"):
+            return ("allow", "read-only or local action")
+        return ("ask", "on-device confirmation required")
+
+    pol_mod.evaluate = _pol_eval  # type: ignore[attr-defined]
+    pol_mod.is_interface_allowed = lambda iface, allowed=None: (  # type: ignore[attr-defined]
+        True if not allowed else str(iface) in allowed
+    )
+    return pol_mod
+
+
+def _make_overlays_mod() -> types.ModuleType:
+    ov_mod = types.ModuleType("pylotos.overlays")
+    ov_mod.BUILTIN_OVERLAYS = _BUILTIN_OVERLAYS  # type: ignore[attr-defined]
+    ov_mod.load_overlays = lambda base_dir=None: dict(_BUILTIN_OVERLAYS)  # type: ignore[attr-defined]
+    ov_mod.apply_overlay = lambda oid, base_dir=None, persist=False: dict(_BUILTIN_OVERLAYS.get(oid, {"id": oid}))  # type: ignore[attr-defined]
+    ov_mod.remove_overlay = lambda oid: True  # type: ignore[attr-defined]
+    return ov_mod
+
+
+def _make_app_store_mod() -> types.ModuleType:
+    st_mod = types.ModuleType("pylotos.app_store")
+    st_mod.vfs_stats = lambda: {"total_bytes": 4194304, "free_bytes": 3670016, "used_bytes": 524288}  # type: ignore[attr-defined]
+    st_mod.apps_usage_bytes = lambda: 32768  # type: ignore[attr-defined]
+    st_mod.check_quota = lambda extra_bytes=0, quota_kb=512: {  # type: ignore[attr-defined]
+        "ok": True,
+        "used_bytes": 32768,
+        "limit_bytes": int(quota_kb or 512) * 1024,
+    }
+    return st_mod
+
+
+def _make_mqtt_ha_mod(board_id: str) -> types.ModuleType:
+    mq_mod = types.ModuleType("pylotos.mqtt_ha")
+    mq_mod.build_ha_discovery_messages = lambda node_id=None, prefix="homeassistant": [  # type: ignore[attr-defined]
+        (f"{prefix}/sensor/pylotos_{node_id or board_id}/heap_free/config", '{"name":"Heap Free"}'),
+        (f"{prefix}/sensor/pylotos_{node_id or board_id}/uptime_s/config", '{"name":"Uptime"}'),
+    ]
+
+    class _SimMqttHa:
+        def __init__(self, host: str = "192.168.1.10", port: int = 1883, **kw: Any) -> None:
+            self.host = host
+            self.port = port
+            self.node_id = kw.get("node_id") or board_id
+            self.connected = False
+
+        async def connect(self) -> bool:
+            self.connected = True
+            return True
+
+        async def publish_discovery(self) -> int:
+            return 2
+
+        async def publish(self, topic: str, payload: Any, retain: bool = False) -> None:
+            _ = (topic, payload, retain)
+
+        async def close(self) -> None:
+            self.connected = False
+
+    mq_mod.MqttHaService = _SimMqttHa  # type: ignore[attr-defined]
+    return mq_mod
+
+
+def _make_modbus_mod() -> types.ModuleType:
+    mb_mod = types.ModuleType("pylotos.modbus")
+    mb_mod.modbus_crc16 = _modbus_crc16  # type: ignore[attr-defined]
+    mb_mod.build_read_holding_pdu = lambda addr, cnt: struct.pack(">HH", addr & 0xFFFF, cnt & 0xFFFF)  # type: ignore[attr-defined]
+    mb_mod.build_rtu_frame = _modbus_rtu_frame  # type: ignore[attr-defined]
+    return mb_mod
+
+
+def _install_kernel_fallbacks(board_id: str) -> None:
+    factories: dict[str, Callable[[], types.ModuleType]] = {
+        "pylotos.events": _make_events_mod,
+        "pylotos.services": _make_services_mod,
+        "pylotos.app_config": _make_app_config_mod,
+        "pylotos.policy": _make_policy_mod,
+        "pylotos.overlays": _make_overlays_mod,
+        "pylotos.app_store": _make_app_store_mod,
+        "pylotos.mqtt_ha": lambda: _make_mqtt_ha_mod(board_id),
+        "pylotos.modbus": _make_modbus_mod,
+    }
+    for name, factory in factories.items():
+        if name not in sys.modules:
+            sys.modules[name] = factory()
+
+
+def _rebind_pylotos_modules(
+    hal_mod: types.ModuleType,
+    fb_mod: types.ModuleType,
+    sys_web_mod: types.ModuleType,
+) -> None:
     for mname, mod in list(sys.modules.items()):
         if mod is not None and mname.startswith("pylotos."):
             if hasattr(mod, "hal"):
@@ -1008,4 +1071,20 @@ def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
             if hasattr(mod, "sys_web"):
                 mod.sys_web = sys_web_mod  # type: ignore[attr-defined]
 
+
+def install_sim(board_id: str = "m5stack_cardputer_adv") -> SimEnvironment:
+    """Register simulated `hal`, `framebuf`, and `sys_web` modules in `sys.modules`."""
+    if board_id not in BOARD_PRESETS:
+        raise ValueError(f"Unknown board preset: {board_id!r}. Available: {sorted(BOARD_PRESETS)}")
+    env = SimEnvironment(board_id=board_id, preset=BOARD_PRESETS[board_id])
+    hal_mod = _build_hal_module(env)
+    fb_mod, sys_web_mod, sys_ota_mod = _build_runtime_modules(env)
+
+    sys.modules["hal"] = hal_mod
+    sys.modules["framebuf"] = fb_mod
+    sys.modules["sys_web"] = sys_web_mod
+    sys.modules.setdefault("sys_ota", sys_ota_mod)
+
+    _install_kernel_fallbacks(board_id)
+    _rebind_pylotos_modules(hal_mod, fb_mod, sys_web_mod)
     return env

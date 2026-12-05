@@ -17,11 +17,16 @@ cfg = app_config.load(
     app_name="fleet_node",
 )
 quota = app_store.check_quota(extra_bytes=4096, quota_kb=int(cfg.get("quota_kb", 512)))
+used_bytes = (
+    int(quota.get("used_bytes", 0))
+    if isinstance(quota, dict)
+    else (app_store.apps_usage_bytes() if hasattr(app_store, "apps_usage_bytes") else 0)
+)
 
 st = ui.State(
     node_label=str(cfg.get("node_label", "Lab-Node-01")),
     quota_kb=int(cfg.get("quota_kb", 512)),
-    used_kb=int(quota.get("used_bytes", 0)) // 1024,
+    used_kb=used_bytes // 1024,
     last_decision="ALLOW (ready)",
 )
 
@@ -31,7 +36,7 @@ def _save_cfg():
         {"node_label": st.node_label, "quota_kb": int(st.quota_kb)},
         app_name="fleet_node",
     )
-    app.notify("Saved /apps/.config/fleet_node.json", level="ok", icon="check")
+    app.notify("Saved /apps/fleet_node.json", level="ok", icon="check")
 
 
 def _probe_policy(action, target):

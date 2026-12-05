@@ -83,7 +83,7 @@ app.notify("LoRa TX duty-cycle limit reached", level="err", icon="error")
 
 # Inspect history or clear unread indicator:
 history = app.notifications.history()
-app.notifications.mark_all_read()
+app.notifications.mark_read()  # alias: mark_all_read()
 ```
 
 ---
@@ -102,8 +102,6 @@ ui.draw_text(cv, "23.4 C", x=10, y=12, col=ui.theme.CYAN, font="xl")
 
 # Register a custom RLE-compressed glyph font (e.g. custom symbols or accented glyphs):
 glyph_A_acute = fonts.encode_rle_bitmap(
-    width=5,
-    height=9,
     rows=[
         0b00010,  # acute accent
         0b00100,
@@ -115,17 +113,18 @@ glyph_A_acute = fonts.encode_rle_bitmap(
         0b10001,
         0b00000,
     ],
+    width=5,
 )
-fonts.register_font("hu_9", height=9, glyphs={ord("Á"): (5, glyph_A_acute)}, spacing=1)
+fonts.register_font("hu_9", height=9, glyphs={"Á": (5, glyph_A_acute)}, gap=1)
 ```
 
 ---
 
 ## 6. Semantic 16×16 / 24×24 Icon Atlas (`pylotos.ui.icons`)
 
-20 built-in 1-bit MSB-first icons occupy only **640 bytes total** and scale cleanly (`size=8`, `12`, `16`, `24`, `32`) across dirty-band render slices:
+21 built-in 1-bit MSB-first icons occupy only **672 bytes total** and scale cleanly (`size=8`, `12`, `16`, `24`, `32`) across dirty-band render slices:
 
-- Available icon names: `home`, `wifi`, `ble`, `battery`, `bolt`, `cpu`, `temp`, `settings`, `apps`, `terminal`, `shield`, `bell`, `cloud`, `sd`, `play`, `check`, `warn`, `error`, `chart`, `lock`.
+- Available icon names: `home`, `wifi`, `ble`, `battery`, `bolt`, `cpu`, `temp`, `settings`, `apps`, `terminal`, `shield`, `bell`, `cloud`, `sd`, `play`, `check`, `warn`, `error`, `chart`, `info`, `lock`.
 
 ```python
 import pylotos.ui as ui

@@ -2,104 +2,46 @@
 
 from __future__ import annotations
 
-# 5 columns x 7 rows (LSB = top row) for ASCII 32..126, centered inside 8x8 cells
-_FONT_5X7 = (
-    b"\x00\x00\x00\x00\x00"  # 32 ' '
-    b"\x00\x00\x5f\x00\x00"  # 33 '!'
-    b"\x00\x07\x00\x07\x00"  # 34 '"'
-    b"\x14\x7f\x14\x7f\x14"  # 35 '#'
-    b"\x24\x2a\x7f\x2a\x12"  # 36 '$'
-    b"\x23\x13\x08\x64\x62"  # 37 '%'
-    b"\x36\x49\x55\x22\x50"  # 38 '&'
-    b"\x00\x05\x03\x00\x00"  # 39 "'"
-    b"\x00\x1c\x22\x41\x00"  # 40 '('
-    b"\x00\x41\x22\x1c\x00"  # 41 ')'
-    b"\x14\x08\x3e\x08\x14"  # 42 '*'
-    b"\x08\x08\x3e\x08\x08"  # 43 '+'
-    b"\x00\x50\x30\x00\x00"  # 44 ','
-    b"\x08\x08\x08\x08\x08"  # 45 '-'
-    b"\x00\x60\x60\x00\x00"  # 46 '.'
-    b"\x20\x10\x08\x04\x02"  # 47 '/'
-    b"\x3e\x51\x49\x45\x3e"  # 48 '0'
-    b"\x00\x42\x7f\x40\x00"  # 49 '1'
-    b"\x42\x61\x51\x49\x46"  # 50 '2'
-    b"\x21\x41\x45\x4b\x31"  # 51 '3'
-    b"\x18\x14\x12\x7f\x10"  # 52 '4'
-    b"\x27\x45\x45\x45\x39"  # 53 '5'
-    b"\x3c\x4a\x49\x49\x30"  # 54 '6'
-    b"\x01\x71\x09\x05\x03"  # 55 '7'
-    b"\x36\x49\x49\x49\x36"  # 56 '8'
-    b"\x06\x49\x49\x29\x1e"  # 57 '9'
-    b"\x00\x36\x36\x00\x00"  # 58 ':'
-    b"\x00\x56\x36\x00\x00"  # 59 ';'
-    b"\x08\x14\x22\x41\x00"  # 60 '<'
-    b"\x14\x14\x14\x14\x14"  # 61 '='
-    b"\x00\x41\x22\x14\x08"  # 62 '>'
-    b"\x02\x01\x51\x09\x06"  # 63 '?'
-    b"\x32\x49\x79\x41\x3e"  # 64 '@'
-    b"\x7e\x11\x11\x11\x7e"  # 65 'A'
-    b"\x7f\x49\x49\x49\x36"  # 66 'B'
-    b"\x3e\x41\x41\x41\x22"  # 67 'C'
-    b"\x7f\x41\x41\x22\x1c"  # 68 'D'
-    b"\x7f\x49\x49\x49\x41"  # 69 'E'
-    b"\x7f\x09\x09\x09\x01"  # 70 'F'
-    b"\x3e\x41\x49\x49\x7a"  # 71 'G'
-    b"\x7f\x08\x08\x08\x7f"  # 72 'H'
-    b"\x00\x41\x7f\x41\x00"  # 73 'I'
-    b"\x20\x40\x41\x3f\x01"  # 74 'J'
-    b"\x7f\x08\x14\x22\x41"  # 75 'K'
-    b"\x7f\x40\x40\x40\x40"  # 76 'L'
-    b"\x7f\x02\x0c\x02\x7f"  # 77 'M'
-    b"\x7f\x04\x08\x10\x7f"  # 78 'N'
-    b"\x3e\x41\x41\x41\x3e"  # 79 'O'
-    b"\x7f\x09\x09\x09\x06"  # 80 'P'
-    b"\x3e\x41\x51\x21\x5e"  # 81 'Q'
-    b"\x7f\x09\x19\x29\x46"  # 82 'R'
-    b"\x46\x49\x49\x49\x31"  # 83 'S'
-    b"\x01\x01\x7f\x01\x01"  # 84 'T'
-    b"\x3f\x40\x40\x40\x3f"  # 85 'U'
-    b"\x1f\x20\x40\x20\x1f"  # 86 'V'
-    b"\x3f\x40\x38\x40\x3f"  # 87 'W'
-    b"\x63\x14\x08\x14\x63"  # 88 'X'
-    b"\x07\x08\x70\x08\x07"  # 89 'Y'
-    b"\x61\x51\x49\x45\x43"  # 90 'Z'
-    b"\x00\x7f\x41\x41\x00"  # 91 '['
-    b"\x02\x04\x08\x10\x20"  # 92 '\'
-    b"\x00\x41\x41\x7f\x00"  # 93 ']'
-    b"\x04\x02\x01\x02\x04"  # 94 '^'
-    b"\x40\x40\x40\x40\x40"  # 95 '_'
-    b"\x00\x01\x02\x04\x00"  # 96 '`'
-    b"\x20\x54\x54\x54\x78"  # 97 'a'
-    b"\x7f\x48\x44\x44\x38"  # 98 'b'
-    b"\x38\x44\x44\x44\x20"  # 99 'c'
-    b"\x38\x44\x44\x48\x7f"  # 100 'd'
-    b"\x38\x54\x54\x54\x18"  # 101 'e'
-    b"\x08\x7e\x09\x01\x02"  # 102 'f'
-    b"\x0c\x52\x52\x52\x3e"  # 103 'g'
-    b"\x7f\x08\x04\x04\x78"  # 104 'h'
-    b"\x00\x44\x7d\x40\x00"  # 105 'i'
-    b"\x20\x40\x44\x3d\x00"  # 106 'j'
-    b"\x7f\x10\x28\x44\x00"  # 107 'k'
-    b"\x00\x41\x7f\x40\x00"  # 108 'l'
-    b"\x7c\x04\x18\x04\x78"  # 109 'm'
-    b"\x7c\x08\x04\x04\x78"  # 110 'n'
-    b"\x38\x44\x44\x44\x38"  # 111 'o'
-    b"\x7c\x14\x14\x14\x08"  # 112 'p'
-    b"\x08\x14\x14\x18\x7c"  # 113 'q'
-    b"\x7c\x08\x04\x04\x08"  # 114 'r'
-    b"\x48\x54\x54\x54\x20"  # 115 's'
-    b"\x04\x3f\x44\x40\x20"  # 116 't'
-    b"\x3c\x40\x40\x20\x7c"  # 117 'u'
-    b"\x1c\x20\x40\x20\x1c"  # 118 'v'
-    b"\x3c\x40\x30\x40\x3c"  # 119 'w'
-    b"\x44\x28\x10\x28\x44"  # 120 'x'
-    b"\x0c\x50\x50\x50\x3c"  # 121 'y'
-    b"\x44\x64\x54\x4c\x44"  # 122 'z'
-    b"\x00\x08\x36\x41\x00"  # 123 '{'
-    b"\x00\x00\x7f\x00\x00"  # 124 '|'
-    b"\x00\x41\x36\x08\x00"  # 125 '}'
-    b"\x10\x08\x08\x10\x08"  # 126 '~'
-)
+import importlib.util
+import sys
+from pathlib import Path
+
+_FONT_5X7_CACHE: bytes | None = None
+
+
+def _get_font_5x7() -> bytes:
+    """Lazily load `_FONT_5X7` from `pylotos.ui.fonts` without triggering `hal` import."""
+    global _FONT_5X7_CACHE
+    if _FONT_5X7_CACHE is not None:
+        return _FONT_5X7_CACHE
+
+    fonts_mod = sys.modules.get("pylotos.ui.fonts")
+    if fonts_mod is not None and hasattr(fonts_mod, "_FONT_5X7"):
+        _FONT_5X7_CACHE = fonts_mod._FONT_5X7
+        return _FONT_5X7_CACHE
+
+    if "hal" in sys.modules:
+        from pylotos.ui.fonts import _FONT_5X7
+
+        _FONT_5X7_CACHE = _FONT_5X7
+        return _FONT_5X7_CACHE
+
+    # Pre-`install_sim()` fallback: load sibling `pylotos/ui/fonts.py` directly
+    # without executing `pylotos/ui/__init__.py` (which eagerly imports `hal`).
+    fonts_path = Path(__file__).resolve().parents[1] / "pylotos" / "ui" / "fonts.py"
+    spec = importlib.util.spec_from_file_location("_pylotos_ui_fonts_data", fonts_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Cannot locate pylotos.ui.fonts at {fonts_path}")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _FONT_5X7_CACHE = mod._FONT_5X7
+    return _FONT_5X7_CACHE
+
+
+def __getattr__(name: str):
+    if name == "_FONT_5X7":
+        return _get_font_5x7()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def draw_char_8x8(set_px, ch: str, x: int, y: int, col: int) -> None:
@@ -109,9 +51,10 @@ def draw_char_8x8(set_px, ch: str, x: int, y: int, col: int) -> None:
         code = 63  # '?'
     if code == 32:
         return
+    font = _get_font_5x7()
     base = (code - 32) * 5
     for cx in range(5):
-        bits = _FONT_5X7[base + cx]
+        bits = font[base + cx]
         if not bits:
             continue
         px = x + 1 + cx

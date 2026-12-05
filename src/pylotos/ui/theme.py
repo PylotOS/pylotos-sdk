@@ -1,5 +1,24 @@
 """Official PylotOS 2B-2 RGB565 + 1-bit OLED design tokens, ThemeManager, and input constants (`pylotos.ui.theme`)."""
 
+import time
+
+try:
+    import asyncio
+except ImportError:
+    import uasyncio as asyncio  # type: ignore
+
+_ticks_ms = getattr(time, "ticks_ms", lambda: int(time.monotonic() * 1000))
+_ticks_diff = getattr(time, "ticks_diff", lambda a, b: a - b)
+_ticks_add = getattr(time, "ticks_add", lambda a, b: a + b)
+
+
+async def _sleep_ms(ms):
+    if hasattr(asyncio, "sleep_ms"):
+        await asyncio.sleep_ms(ms)
+    else:
+        await asyncio.sleep(ms / 1000.0)
+
+
 # Little-endian RGB565 constants matching `framebuf.RGB565` (byte-swapped by C DMA blit)
 BG_MIDNIGHT = 0x0884   # #0B1120 Deep Midnight
 BG_DARK = 0x0842       # #0F172A Panel Dark
@@ -38,105 +57,38 @@ HC_RED = 0xF800        # #FF0000
 
 # Adaptive semantic palettes (RGB565 Aviator / Light / High-Contrast vs 1-bit SSD1306 Mono)
 # Note: `panel_mipi_spi.c` `rgb565_is_lit` lights pixels with `(r5*2 + g6 + b5*2) > 56`.
-PALETTE_AVIATOR = {
-    "mono": False,
-    "bg": BG_MIDNIGHT,
-    "bar_bg": BG_DARK,
-    "surface": BG_SURFACE,
-    "selected": BG_SELECTED,
-    "selected_fg": WHITE,
-    "border": BORDER_SLATE,
-    "focus": GOLD,
-    "edit": CYAN,
-    "accent": CYAN,
-    "cyan": CYAN,
-    "gold": GOLD,
-    "gold_hi": GOLD_HI,
-    "white": WHITE,
-    "text": TEXT,
-    "muted": MUTED,
-    "green": GREEN,
-    "red": RED,
-    "ok": GREEN,
-    "warn": GOLD_HI,
-    "err": RED,
-    "info": CYAN,
-}
+_PKEYS = (
+    "mono", "bg", "bar_bg", "surface", "selected", "selected_fg", "border",
+    "focus", "edit", "accent", "cyan", "gold", "gold_hi", "white", "text",
+    "muted", "green", "red", "ok", "warn", "err", "info",
+)
+_WKEYS = ("bg", "bar", "surface", "border", "text", "title", "muted", "accent", "focus")
 
-PALETTE_LIGHT = {
-    "mono": False,
-    "bg": LIGHT_BG,
-    "bar_bg": LIGHT_BAR,
-    "surface": LIGHT_SURF,
-    "selected": LIGHT_SEL,
-    "selected_fg": LIGHT_TEXT,
-    "border": LIGHT_BDR,
-    "focus": LIGHT_FOCUS,
-    "edit": LIGHT_ACCENT,
-    "accent": LIGHT_ACCENT,
-    "cyan": LIGHT_ACCENT,
-    "gold": LIGHT_FOCUS,
-    "gold_hi": LIGHT_FOCUS,
-    "white": LIGHT_TEXT,
-    "text": LIGHT_TEXT,
-    "muted": LIGHT_MUTED,
-    "green": LIGHT_OK,
-    "red": LIGHT_ERR,
-    "ok": LIGHT_OK,
-    "warn": LIGHT_FOCUS,
-    "err": LIGHT_ERR,
-    "info": LIGHT_ACCENT,
-}
 
-PALETTE_HIGH_CONTRAST = {
-    "mono": False,
-    "bg": BLACK,
-    "bar_bg": BLACK,
-    "surface": BLACK,
-    "selected": WHITE,
-    "selected_fg": BLACK,
-    "border": WHITE,
-    "focus": HC_YELLOW,
-    "edit": HC_CYAN,
-    "accent": HC_CYAN,
-    "cyan": HC_CYAN,
-    "gold": HC_YELLOW,
-    "gold_hi": HC_YELLOW,
-    "white": WHITE,
-    "text": WHITE,
-    "muted": HC_CYAN,
-    "green": HC_GREEN,
-    "red": HC_RED,
-    "ok": HC_GREEN,
-    "warn": HC_YELLOW,
-    "err": HC_RED,
-    "info": HC_CYAN,
-}
+def _mk(keys, vals):
+    out = {}
+    for i in range(len(keys)):
+        out[keys[i]] = vals[i]
+    return out
 
-PALETTE_MONO = {
-    "mono": True,
-    "bg": BLACK,
-    "bar_bg": BLACK,
-    "surface": BLACK,
-    "selected": WHITE,
-    "selected_fg": BLACK,
-    "border": WHITE,
-    "focus": WHITE,
-    "edit": WHITE,
-    "accent": WHITE,
-    "cyan": WHITE,
-    "gold": WHITE,
-    "gold_hi": WHITE,
-    "white": WHITE,
-    "text": WHITE,
-    "muted": WHITE,
-    "green": WHITE,
-    "red": WHITE,
-    "ok": WHITE,
-    "warn": WHITE,
-    "err": WHITE,
-    "info": WHITE,
-}
+
+PALETTE_AVIATOR = _mk(_PKEYS, (
+    False, BG_MIDNIGHT, BG_DARK, BG_SURFACE, BG_SELECTED, WHITE, BORDER_SLATE,
+    GOLD, CYAN, CYAN, CYAN, GOLD, GOLD_HI, WHITE, TEXT,
+    MUTED, GREEN, RED, GREEN, GOLD_HI, RED, CYAN,
+))
+PALETTE_LIGHT = _mk(_PKEYS, (
+    False, LIGHT_BG, LIGHT_BAR, LIGHT_SURF, LIGHT_SEL, LIGHT_TEXT, LIGHT_BDR,
+    LIGHT_FOCUS, LIGHT_ACCENT, LIGHT_ACCENT, LIGHT_ACCENT, LIGHT_FOCUS, LIGHT_FOCUS,
+    LIGHT_TEXT, LIGHT_TEXT, LIGHT_MUTED, LIGHT_OK, LIGHT_ERR, LIGHT_OK,
+    LIGHT_FOCUS, LIGHT_ERR, LIGHT_ACCENT,
+))
+PALETTE_HIGH_CONTRAST = _mk(_PKEYS, (
+    False, BLACK, BLACK, BLACK, WHITE, BLACK, WHITE,
+    HC_YELLOW, HC_CYAN, HC_CYAN, HC_CYAN, HC_YELLOW, HC_YELLOW, WHITE, WHITE,
+    HC_CYAN, HC_GREEN, HC_RED, HC_GREEN, HC_YELLOW, HC_RED, HC_CYAN,
+))
+PALETTE_MONO = _mk(_PKEYS, (True, BLACK, BLACK, BLACK, WHITE, BLACK) + (WHITE,) * 16)
 
 THEMES = {
     "dark": PALETTE_AVIATOR,
@@ -146,39 +98,9 @@ THEMES = {
 }
 
 WEB_THEME_TOKENS = {
-    "dark": {
-        "bg": "#0B1120",
-        "bar": "#0F172A",
-        "surface": "#1E293B",
-        "border": "#334155",
-        "text": "#CBD5E1",
-        "title": "#F8FAFC",
-        "muted": "#94A3B8",
-        "accent": "#38BDF8",
-        "focus": "#F59E0B",
-    },
-    "light": {
-        "bg": "#F8FAFC",
-        "bar": "#E2E8F0",
-        "surface": "#FFFFFF",
-        "border": "#CBD5E1",
-        "text": "#1E293B",
-        "title": "#0F172A",
-        "muted": "#64748B",
-        "accent": "#0284C7",
-        "focus": "#D97706",
-    },
-    "high_contrast": {
-        "bg": "#000000",
-        "bar": "#000000",
-        "surface": "#0A0A0A",
-        "border": "#FFFFFF",
-        "text": "#FFFFFF",
-        "title": "#FFFFFF",
-        "muted": "#00FFFF",
-        "accent": "#00FFFF",
-        "focus": "#FFFF00",
-    },
+    "dark": _mk(_WKEYS, ("#0B1120", "#0F172A", "#1E293B", "#334155", "#CBD5E1", "#F8FAFC", "#94A3B8", "#38BDF8", "#F59E0B")),
+    "light": _mk(_WKEYS, ("#F8FAFC", "#E2E8F0", "#FFFFFF", "#CBD5E1", "#1E293B", "#0F172A", "#64748B", "#0284C7", "#D97706")),
+    "high_contrast": _mk(_WKEYS, ("#000000", "#000000", "#0A0A0A", "#FFFFFF", "#FFFFFF", "#FFFFFF", "#00FFFF", "#00FFFF", "#FFFF00")),
 }
 
 
