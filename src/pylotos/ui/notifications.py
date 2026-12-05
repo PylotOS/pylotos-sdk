@@ -1,10 +1,6 @@
 """Priority-queued status-bar & overlay NotificationManager (`pylotos.ui.notifications`)."""
 
-import time
-
-_ticks_ms = getattr(time, "ticks_ms", lambda: int(time.monotonic() * 1000))
-_ticks_diff = getattr(time, "ticks_diff", lambda a, b: a - b)
-_ticks_add = getattr(time, "ticks_add", lambda a, b: a + b)
+from pylotos.ui.theme import _ticks_add, _ticks_diff, _ticks_ms
 
 _LEVEL_PRIORITY = {
     "info": 1,
@@ -74,11 +70,9 @@ class NotificationManager:
         while len(self._history) > self._max_history:
             self._history.pop(0)
 
-        if self._active is None:
-            item["expires_ms"] = _ticks_add(now, dur)
-            self._active = item
-        elif item["priority"] > self._active["priority"]:
-            self._queue.insert(0, self._active)
+        if self._active is None or item["priority"] > self._active["priority"]:
+            if self._active is not None:
+                self._queue.insert(0, self._active)
             item["expires_ms"] = _ticks_add(now, dur)
             self._active = item
         else:
@@ -87,6 +81,14 @@ class NotificationManager:
             while len(self._queue) > self._max_queue:
                 self._queue.pop()
         return nid
+
+    def _promote_next(self, now):
+        if self._queue:
+            nxt = self._queue.pop(0)
+            nxt["expires_ms"] = _ticks_add(now, nxt["duration_ms"])
+            self._active = nxt
+        else:
+            self._active = None
 
     def active(self, now_ms=None):
         """Return currently visible notification dict or None (advancing expired entries)."""
@@ -99,17 +101,10 @@ class NotificationManager:
         if self._active is None:
             if not self._queue:
                 return False
-            nxt = self._queue.pop(0)
-            nxt["expires_ms"] = _ticks_add(now, nxt["duration_ms"])
-            self._active = nxt
+            self._promote_next(now)
             return True
         if _ticks_diff(self._active["expires_ms"], now) <= 0:
-            if self._queue:
-                nxt = self._queue.pop(0)
-                nxt["expires_ms"] = _ticks_add(now, nxt["duration_ms"])
-                self._active = nxt
-            else:
-                self._active = None
+            self._promote_next(now)
             return True
         return False
 
@@ -119,12 +114,7 @@ class NotificationManager:
         if nid is None or (self._active is not None and self._active["id"] == nid):
             if self._active is None:
                 return False
-            if self._queue:
-                nxt = self._queue.pop(0)
-                nxt["expires_ms"] = _ticks_add(now, nxt["duration_ms"])
-                self._active = nxt
-            else:
-                self._active = None
+            self._promote_next(now)
             return True
         for i, it in enumerate(self._queue):
             if it["id"] == nid:
@@ -134,6 +124,8 @@ class NotificationManager:
 
     def mark_read(self):
         self._unread = 0
+
+    mark_all_read = mark_read
 
     def clear(self):
         self._active = None

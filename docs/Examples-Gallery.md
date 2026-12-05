@@ -5,7 +5,7 @@ All **18 official SDK example programs** are 100% MicroPython-compatible, tested
 | # | Example Script | Subsystem / Phase Covered | Recommended `--board` |
 | :-: | :--- | :--- | :--- |
 | 1 | [`smart_thermostat.py`](../examples/smart_thermostat.py) | Adaptive 8-display UI (`State`, `Gauge`, `Sparkline`, `Slider`) | `m5stack_dial` |
-| 2 | [`hmi_themes_and_alerts.py`](../examples/hmi_themes_and_alerts.py) | Phase 3A: `ThemeManager`, `NotificationManager`, RLE fonts & 20 icons | `m5stack_core2` |
+| 2 | [`hmi_themes_and_alerts.py`](../examples/hmi_themes_and_alerts.py) | Phase 3A: `ThemeManager`, `NotificationManager`, RLE fonts & 21 icons | `m5stack_core2` |
 | 3 | [`pubsub_service_monitor.py`](../examples/pubsub_service_monitor.py) | Phase 3B: OS `EventBus` PubSub, `services`, `sys_ota` & heap monitor | `m5stack_cardputer_adv` |
 | 4 | [`background_env_service.py`](../examples/background_env_service.py) | Phase 3B: Declarative `/apps/services/` `SERVICE_MANIFEST` daemon + UI | `m5stack_atoms3` |
 | 5 | [`app_config_and_policy_demo.py`](../examples/app_config_and_policy_demo.py) | Phase 2A/3B: 3-layer `app_config`, `policy` (`ALLOW`/`ASK`/`DENY`) & VFS quota | `m5stack_core2` |

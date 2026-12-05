@@ -1,6 +1,6 @@
 """Compact 16x16 / 24x24 monochrome icon atlas for PylotOS (`pylotos.ui.icons`).
 
-Stores 20 semantic 1-bit MSB-first 16x16 icons (32 bytes each = 640 bytes total)
+Stores 21 semantic 1-bit MSB-first 16x16 icons (32 bytes each = 672 bytes total)
 with band-safe nearest-neighbor scaling (`size=8`, `12`, `16`, `24`, `32`).
 """
 
@@ -15,86 +15,90 @@ def _pack16(rows):
 
 
 ICONS = {
-    "home": _pack16((
-        0x0180, 0x03C0, 0x07E0, 0x0FF0, 0x1FF8, 0x3FFC, 0x7FFE, 0x1FF8,
-        0x1FF8, 0x1C38, 0x1C38, 0x1C38, 0x1C38, 0x1FF8, 0x1FF8, 0x0000,
-    )),
-    "wifi": _pack16((
-        0x0000, 0x0FF0, 0x3FFC, 0x700E, 0xC003, 0x07E0, 0x1FF8, 0x381C,
-        0x03C0, 0x0FF0, 0x0C30, 0x0180, 0x03C0, 0x0180, 0x0000, 0x0000,
-    )),
-    "ble": _pack16((
-        0x0180, 0x01C0, 0x01E0, 0x19B0, 0x0DB0, 0x07E0, 0x03C0, 0x0180,
-        0x03C0, 0x07E0, 0x0DB0, 0x19B0, 0x01E0, 0x01C0, 0x0180, 0x0000,
-    )),
-    "battery": _pack16((
-        0x0000, 0x0000, 0x0000, 0x3FFC, 0x4002, 0x5EE3, 0x5EE3, 0x5EE3,
-        0x5EE3, 0x5EE3, 0x4002, 0x3FFC, 0x0000, 0x0000, 0x0000, 0x0000,
-    )),
-    "bolt": _pack16((
-        0x00C0, 0x01C0, 0x0380, 0x0700, 0x0E00, 0x1FFC, 0x3FFC, 0x0070,
-        0x00E0, 0x01C0, 0x0380, 0x0700, 0x0E00, 0x0C00, 0x0800, 0x0000,
-    )),
-    "cpu": _pack16((
-        0x1428, 0x1428, 0x3FFC, 0x2004, 0xE7E7, 0x2424, 0x2424, 0xE427,
-        0x2424, 0x2424, 0xE7E7, 0x2004, 0x3FFC, 0x1428, 0x1428, 0x0000,
-    )),
-    "temp": _pack16((
-        0x03C0, 0x0420, 0x0420, 0x05A0, 0x05A0, 0x05A0, 0x05A0, 0x05A0,
-        0x0990, 0x13C8, 0x17E8, 0x17E8, 0x13C8, 0x0FF0, 0x03C0, 0x0000,
-    )),
-    "settings": _pack16((
-        0x03C0, 0x03C0, 0x1FF8, 0x3FFC, 0x7C3E, 0x781E, 0xF00F, 0xF00F,
-        0xF00F, 0x781E, 0x7C3E, 0x3FFC, 0x1FF8, 0x03C0, 0x03C0, 0x0000,
-    )),
-    "apps": _pack16((
-        0x0000, 0x7E7E, 0x7E7E, 0x7E7E, 0x7E7E, 0x7E7E, 0x7E7E, 0x0000,
-        0x0000, 0x7E7E, 0x7E7E, 0x7E7E, 0x7E7E, 0x7E7E, 0x7E7E, 0x0000,
-    )),
-    "terminal": _pack16((
-        0x0000, 0x7FFE, 0x8001, 0x8001, 0x9801, 0x8C01, 0x8601, 0x8C01,
-        0x9801, 0x8001, 0x83F1, 0x8001, 0x8001, 0x7FFE, 0x0000, 0x0000,
-    )),
-    "shield": _pack16((
-        0x0180, 0x0FF0, 0x3FFC, 0x3FFC, 0x3C3C, 0x3DB8, 0x3F3C, 0x3E7C,
-        0x3FFC, 0x1FF8, 0x1FF8, 0x0FF0, 0x07E0, 0x03C0, 0x0180, 0x0000,
-    )),
-    "bell": _pack16((
-        0x0180, 0x07E0, 0x0FF0, 0x1FF8, 0x1FF8, 0x1FF8, 0x1FF8, 0x1FF8,
-        0x3FFC, 0x3FFC, 0x7FFE, 0x7FFE, 0x0000, 0x03C0, 0x0180, 0x0000,
-    )),
-    "cloud": _pack16((
-        0x0000, 0x0000, 0x03C0, 0x0FF0, 0x1FF8, 0x3FFC, 0x7FFE, 0xFFFF,
-        0xFFFF, 0xFFFF, 0x7FFE, 0x3FFC, 0x0000, 0x0000, 0x0000, 0x0000,
-    )),
-    "sd": _pack16((
-        0x0FF0, 0x1FF8, 0x3558, 0x7558, 0x7558, 0x7FF8, 0x7FF8, 0x7FF8,
-        0x7818, 0x7BD8, 0x7BD8, 0x7818, 0x7FF8, 0x7FF8, 0x3FF0, 0x0000,
-    )),
-    "play": _pack16((
-        0x0000, 0x1800, 0x1E00, 0x1F80, 0x1FE0, 0x1FF8, 0x1FFE, 0x1FFF,
-        0x1FFE, 0x1FF8, 0x1FE0, 0x1F80, 0x1E00, 0x1800, 0x0000, 0x0000,
-    )),
-    "check": _pack16((
-        0x0000, 0x0000, 0x0006, 0x000E, 0x001C, 0x0038, 0x0070, 0x60E0,
-        0x71C0, 0x3B80, 0x1F00, 0x0E00, 0x0400, 0x0000, 0x0000, 0x0000,
-    )),
-    "warn": _pack16((
-        0x0180, 0x03C0, 0x03C0, 0x0660, 0x0660, 0x0DB0, 0x0DB0, 0x1998,
-        0x1998, 0x318C, 0x3FFC, 0x6186, 0x7FFE, 0x7FFE, 0x0000, 0x0000,
-    )),
-    "error": _pack16((
-        0x0000, 0x0FF0, 0x3FFC, 0x7FFE, 0x73CE, 0xF18F, 0xF81F, 0xFC3F,
-        0xF81F, 0xF18F, 0x73CE, 0x7FFE, 0x3FFC, 0x0FF0, 0x0000, 0x0000,
-    )),
-    "chart": _pack16((
-        0x0000, 0x8000, 0x800E, 0x800E, 0x800E, 0x80EE, 0x80EE, 0x80EE,
-        0x8EEE, 0x8EEE, 0x8EEE, 0x8EEE, 0x8EEE, 0xFFFF, 0x0000, 0x0000,
-    )),
-    "info": _pack16((
-        0x03C0, 0x0FF0, 0x1FF8, 0x3E7C, 0x7E7E, 0x7FFE, 0x7C3E, 0x7E7E,
-        0x7E7E, 0x7E7E, 0x7E7E, 0x3C3C, 0x1FF8, 0x0FF0, 0x03C0, 0x0000,
-    )),
+    "home": (
+        b"\x01\x80\x03\xc0\x07\xe0\x0f\xf0\x1f\xf8\x3f\xfc\x7f\xfe\x1f\xf8"
+        b"\x1f\xf8\x1c\x38\x1c\x38\x1c\x38\x1c\x38\x1f\xf8\x1f\xf8\x00\x00"
+    ),
+    "wifi": (
+        b"\x00\x00\x0f\xf0\x3f\xfc\x70\x0e\xc0\x03\x07\xe0\x1f\xf8\x38\x1c"
+        b"\x03\xc0\x0f\xf0\x0c\x30\x01\x80\x03\xc0\x01\x80\x00\x00\x00\x00"
+    ),
+    "ble": (
+        b"\x01\x80\x01\xc0\x01\xe0\x19\xb0\x0d\xb0\x07\xe0\x03\xc0\x01\x80"
+        b"\x03\xc0\x07\xe0\x0d\xb0\x19\xb0\x01\xe0\x01\xc0\x01\x80\x00\x00"
+    ),
+    "battery": (
+        b"\x00\x00\x00\x00\x00\x00\x3f\xfc\x40\x02\x5e\xe3\x5e\xe3\x5e\xe3"
+        b"\x5e\xe3\x5e\xe3\x40\x02\x3f\xfc\x00\x00\x00\x00\x00\x00\x00\x00"
+    ),
+    "bolt": (
+        b"\x00\xc0\x01\xc0\x03\x80\x07\x00\x0e\x00\x1f\xfc\x3f\xfc\x00\x70"
+        b"\x00\xe0\x01\xc0\x03\x80\x07\x00\x0e\x00\x0c\x00\x08\x00\x00\x00"
+    ),
+    "cpu": (
+        b"\x14\x28\x14\x28\x3f\xfc\x20\x04\xe7\xe7\x24\x24\x24\x24\xe4\x27"
+        b"\x24\x24\x24\x24\xe7\xe7\x20\x04\x3f\xfc\x14\x28\x14\x28\x00\x00"
+    ),
+    "temp": (
+        b"\x03\xc0\x04\x20\x04\x20\x05\xa0\x05\xa0\x05\xa0\x05\xa0\x05\xa0"
+        b"\x09\x90\x13\xc8\x17\xe8\x17\xe8\x13\xc8\x0f\xf0\x03\xc0\x00\x00"
+    ),
+    "settings": (
+        b"\x03\xc0\x03\xc0\x1f\xf8\x3f\xfc\x7c\x3e\x78\x1e\xf0\x0f\xf0\x0f"
+        b"\xf0\x0f\x78\x1e\x7c\x3e\x3f\xfc\x1f\xf8\x03\xc0\x03\xc0\x00\x00"
+    ),
+    "apps": (
+        b"\x00\x00\x7e\x7e\x7e\x7e\x7e\x7e\x7e\x7e\x7e\x7e\x7e\x7e\x00\x00"
+        b"\x00\x00\x7e\x7e\x7e\x7e\x7e\x7e\x7e\x7e\x7e\x7e\x7e\x7e\x00\x00"
+    ),
+    "terminal": (
+        b"\x00\x00\x7f\xfe\x80\x01\x80\x01\x98\x01\x8c\x01\x86\x01\x8c\x01"
+        b"\x98\x01\x80\x01\x83\xf1\x80\x01\x80\x01\x7f\xfe\x00\x00\x00\x00"
+    ),
+    "shield": (
+        b"\x01\x80\x0f\xf0\x3f\xfc\x3f\xfc\x3c\x3c\x3d\xb8\x3f\x3c\x3e\x7c"
+        b"\x3f\xfc\x1f\xf8\x1f\xf8\x0f\xf0\x07\xe0\x03\xc0\x01\x80\x00\x00"
+    ),
+    "bell": (
+        b"\x01\x80\x07\xe0\x0f\xf0\x1f\xf8\x1f\xf8\x1f\xf8\x1f\xf8\x1f\xf8"
+        b"\x3f\xfc\x3f\xfc\x7f\xfe\x7f\xfe\x00\x00\x03\xc0\x01\x80\x00\x00"
+    ),
+    "cloud": (
+        b"\x00\x00\x00\x00\x03\xc0\x0f\xf0\x1f\xf8\x3f\xfc\x7f\xfe\xff\xff"
+        b"\xff\xff\xff\xff\x7f\xfe\x3f\xfc\x00\x00\x00\x00\x00\x00\x00\x00"
+    ),
+    "sd": (
+        b"\x0f\xf0\x1f\xf8\x35\x58\x75\x58\x75\x58\x7f\xf8\x7f\xf8\x7f\xf8"
+        b"\x78\x18\x7b\xd8\x7b\xd8\x78\x18\x7f\xf8\x7f\xf8\x3f\xf0\x00\x00"
+    ),
+    "play": (
+        b"\x00\x00\x18\x00\x1e\x00\x1f\x80\x1f\xe0\x1f\xf8\x1f\xfe\x1f\xff"
+        b"\x1f\xfe\x1f\xf8\x1f\xe0\x1f\x80\x1e\x00\x18\x00\x00\x00\x00\x00"
+    ),
+    "check": (
+        b"\x00\x00\x00\x00\x00\x06\x00\x0e\x00\x1c\x00\x38\x00\x70\x60\xe0"
+        b"\x71\xc0\x3b\x80\x1f\x00\x0e\x00\x04\x00\x00\x00\x00\x00\x00\x00"
+    ),
+    "warn": (
+        b"\x01\x80\x03\xc0\x03\xc0\x06\x60\x06\x60\x0d\xb0\x0d\xb0\x19\x98"
+        b"\x19\x98\x31\x8c\x3f\xfc\x61\x86\x7f\xfe\x7f\xfe\x00\x00\x00\x00"
+    ),
+    "error": (
+        b"\x00\x00\x0f\xf0\x3f\xfc\x7f\xfe\x73\xce\xf1\x8f\xf8\x1f\xfc\x3f"
+        b"\xf8\x1f\xf1\x8f\x73\xce\x7f\xfe\x3f\xfc\x0f\xf0\x00\x00\x00\x00"
+    ),
+    "chart": (
+        b"\x00\x00\x80\x00\x80\x0e\x80\x0e\x80\x0e\x80\xee\x80\xee\x80\xee"
+        b"\x8e\xee\x8e\xee\x8e\xee\x8e\xee\x8e\xee\xff\xff\x00\x00\x00\x00"
+    ),
+    "info": (
+        b"\x03\xc0\x0f\xf0\x1f\xf8\x3e\x7c\x7e\x7e\x7f\xfe\x7c\x3e\x7e\x7e"
+        b"\x7e\x7e\x7e\x7e\x7e\x7e\x3c\x3c\x1f\xf8\x0f\xf0\x03\xc0\x00\x00"
+    ),
+    "lock": (
+        b"\x00\x00\x07\xe0\x0c\x30\x18\x18\x18\x18\x18\x18\x3f\xfc\x7f\xfe"
+        b"\x7e\x7e\x7c\x3e\x7e\x7e\x7e\x7e\x7f\xfe\x7f\xfe\x3f\xfc\x00\x00"
+    ),
 }
 
 
@@ -131,30 +135,23 @@ def draw_icon(cv, name, x, y, col=None, size=16):
     if y + size <= band_top or y >= band_bot:
         return True
     fg = cv.palette["accent"] if col is None else col
-
-    if size == 16:
-        for row in range(16):
-            py = y + row
-            if py < band_top or py >= band_bot:
-                continue
-            word = (data[row * 2] << 8) | data[row * 2 + 1]
-            if not word:
-                continue
-            for col_i in range(16):
-                if word & (0x8000 >> col_i):
-                    cv.pixel(x + col_i, py, fg)
-        return True
-
     for dy in range(size):
         py = y + dy
         if py < band_top or py >= band_bot:
             continue
-        sy = (dy * 16) // size
+        sy = dy if size == 16 else (dy * 16) // size
         word = (data[sy * 2] << 8) | data[sy * 2 + 1]
         if not word:
             continue
+        run_x = -1
         for dx in range(size):
-            sx = (dx * 16) // size
+            sx = dx if size == 16 else (dx * 16) // size
             if word & (0x8000 >> sx):
-                cv.pixel(x + dx, py, fg)
+                if run_x < 0:
+                    run_x = dx
+            elif run_x >= 0:
+                cv.hline(x + run_x, py, dx - run_x, fg)
+                run_x = -1
+        if run_x >= 0:
+            cv.hline(x + run_x, py, size - run_x, fg)
     return True

@@ -1,4 +1,4 @@
-"""Verification suite for all 16 runnable SDK examples, .pyi stubs, and sdk.pylotos.org site builder."""
+"""Verification suite for all 18 runnable SDK examples, .pyi stubs, and sdk.pylotos.org site builder."""
 
 from __future__ import annotations
 

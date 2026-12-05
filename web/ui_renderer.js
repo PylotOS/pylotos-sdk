@@ -1,351 +1,25 @@
-/**
- * PylotOS Shared Responsive 2B-2 Web Dashboard Renderer (`window.PylotUIRenderer`).
- *
- * Renders the declarative JSON UI tree emitted by `pylotos.ui.App` (via `:80`/`:443`
- * or `:8266/api/ui/state`) into responsive Desktop, Tablet, and Mobile HTML/SVG cards
- * using the official PylotOS 2B-2 Aviator color tokens.
- */
+/* PylotOS Shared Responsive 2B-2 Web Dashboard Renderer (window.PylotUIRenderer). */
 (function (root, factory) {
-  if (typeof module === "object" && module.exports) {
-    module.exports = factory();
-  } else {
-    root.PylotUIRenderer = factory();
-  }
+  if (typeof module === "object" && module.exports) module.exports = factory();
+  else root.PylotUIRenderer = factory();
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
 
-  const ACCENTS = {
-    cyan: "#38BDF8",
-    gold: "#F59E0B",
-    gold_hi: "#FBBF24",
-    green: "#10B981",
-    ok: "#10B981",
-    warn: "#FBBF24",
-    red: "#EF4444",
-    err: "#EF4444",
-    info: "#38BDF8",
-    white: "#F8FAFC",
-    muted: "#94A3B8",
+  const TK = "bg bar surface border text title muted accent focus".split(" ");
+  const mkT = (s) => {
+    const o = {};
+    s.split(" ").forEach((v, i) => (o[TK[i]] = "#" + v));
+    return o;
   };
-
-  function esc(s) {
-    return String(s == null ? "" : s)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
-
-  function accentColor(name) {
-    return ACCENTS[String(name || "cyan").toLowerCase()] || ACCENTS.cyan;
-  }
-
-  function renderNodeHtml(n) {
-    if (!n || typeof n !== "object") return "";
-    const k = n.type;
-    const id = esc(n.id || "");
-    const ac = accentColor(n.accent);
-
-    if (k === "grid") {
-      const cols = Math.max(1, Number(n.cols || 2));
-      return (
-        '<div class="pui-grid" style="--pui-cols:' +
-        cols +
-        '">' +
-        (n.children || []).map(renderNodeHtml).join("") +
-        "</div>"
-      );
-    }
-    if (k === "row") {
-      return '<div class="pui-row">' + (n.children || []).map(renderNodeHtml).join("") + "</div>";
-    }
-    if (k === "col") {
-      return '<div class="pui-stack">' + (n.children || []).map(renderNodeHtml).join("") + "</div>";
-    }
-    if (k === "card") {
-      const borderTop = n.accent ? ' style="border-top:2px solid ' + ac + '"' : "";
-      return (
-        '<div class="pui-card"' +
-        borderTop +
-        ">" +
-        (n.title ? '<div class="pui-ctitle">' + esc(n.title) + "</div>" : "") +
-        '<div class="pui-stack">' +
-        (n.children || []).map(renderNodeHtml).join("") +
-        "</div></div>"
-      );
-    }
-    if (k === "divider") {
-      return '<div class="pui-div">' + esc(n.label || "") + "</div>";
-    }
-    if (k === "metric") {
-      return (
-        '<div class="pui-card" style="border-top:2px solid ' +
-        ac +
-        '"><div class="pui-ctitle">' +
-        esc(n.label) +
-        '</div><div class="pui-mval">' +
-        esc(n.value) +
-        '<span class="pui-munit" style="color:' +
-        ac +
-        '">' +
-        esc(n.unit || "") +
-        "</span></div>" +
-        (n.trend ? '<div class="pui-mtrend">' + esc(n.trend) + "</div>" : "") +
-        "</div>"
-      );
-    }
-    if (k === "gauge") {
-      const mn = Number(n.min || 0);
-      const mx = Number(n.max || 100);
-      const v = Number(n.value || 0);
-      const pct = Math.max(0, Math.min(1, mx === mn ? 0 : (v - mn) / (mx - mn)));
-      const dash = Math.round(pct * 126);
-      return (
-        '<div class="pui-card pui-gauge" style="border-top:2px solid ' +
-        ac +
-        '"><div class="pui-ctitle">' +
-        esc(n.label) +
-        '</div><svg width="120" height="72" viewBox="0 0 120 72">' +
-        '<path d="M16 62 A44 44 0 0 1 104 62" fill="none" stroke="#334155" stroke-width="10" stroke-linecap="round"/>' +
-        '<path d="M16 62 A44 44 0 0 1 104 62" fill="none" stroke="' +
-        ac +
-        '" stroke-width="10" stroke-linecap="round" stroke-dasharray="' +
-        dash +
-        ' 140"/></svg><div class="pui-mval" style="font-size:1.3rem;margin-top:-18px">' +
-        esc(n.value) +
-        '<span class="pui-munit">' +
-        esc(n.unit || "") +
-        "</span></div></div>"
-      );
-    }
-    if (k === "progress") {
-      const pct = Math.max(0, Math.min(100, Math.round((100 * Number(n.value || 0)) / (Number(n.max || 100) || 1))));
-      return (
-        '<div class="pui-ctrl"><div class="pui-ctrl-top"><span class="pui-lbl">' +
-        esc(n.label) +
-        '</span><span class="pui-sub">' +
-        pct +
-        '%</span></div><div class="pui-pbar"><div class="pui-pfill" style="width:' +
-        pct +
-        "%;background:" +
-        ac +
-        '"></div></div></div>'
-      );
-    }
-    if (k === "sparkline") {
-      const pts = Array.isArray(n.data) ? n.data.map(Number).filter(Number.isFinite) : [];
-      const mn = pts.length ? Math.min.apply(null, pts) : 0;
-      const mx = pts.length ? Math.max.apply(null, pts) : 1;
-      const sp = mx - mn || 1;
-      const d = pts
-        .map(
-          (v, i) =>
-            (i ? "L" : "M") +
-            ((pts.length > 1 ? i / (pts.length - 1) : 0.5) * 200).toFixed(1) +
-            "," +
-            (52 - ((v - mn) / sp) * 44).toFixed(1)
-        )
-        .join(" ");
-      const last = pts.length ? pts[pts.length - 1] : "--";
-      return (
-        '<div class="pui-card"><div class="pui-ctrl-top"><span class="pui-ctitle" style="margin:0">' +
-        esc(n.label) +
-        '</span><span class="pui-kv-v" style="color:' +
-        ac +
-        '">' +
-        esc(last) +
-        " " +
-        esc(n.unit || "") +
-        '</span></div><svg viewBox="0 0 200 56" style="width:100%;height:54px;display:block" preserveAspectRatio="none"><path d="' +
-        d +
-        '" fill="none" stroke="' +
-        ac +
-        '" stroke-width="2.5" stroke-linejoin="round"/></svg></div>'
-      );
-    }
-    if (k === "badge") {
-      const bc = accentColor(n.tone || "info");
-      return (
-        '<div class="pui-kv"><span class="pui-kv-k">' +
-        esc(n.label) +
-        '</span><span class="pui-pill" style="color:' +
-        bc +
-        ";border-color:" +
-        bc +
-        '">' +
-        esc(n.text) +
-        "</span></div>"
-      );
-    }
-    if (k === "kv") {
-      return (
-        '<div class="pui-kv"><span class="pui-kv-k">' +
-        esc(n.label) +
-        '</span><span class="pui-kv-v">' +
-        esc(n.value) +
-        "</span></div>"
-      );
-    }
-    if (k === "button") {
-      return (
-        '<button type="button" class="pui-btn pui-btn-' +
-        esc(n.variant || "primary") +
-        '" data-pui-act="click" data-pui-id="' +
-        id +
-        '">' +
-        esc(n.label) +
-        "</button>"
-      );
-    }
-    if (k === "switch") {
-      return (
-        '<div class="pui-ctrl-top"><span class="pui-lbl">' +
-        esc(n.label) +
-        '</span><button type="button" class="pui-sw' +
-        (n.value ? " on" : "") +
-        '" data-pui-act="toggle" data-pui-id="' +
-        id +
-        '" data-pui-val="' +
-        (n.value ? "0" : "1") +
-        '"></button></div>'
-      );
-    }
-    if (k === "slider") {
-      return (
-        '<div class="pui-ctrl"><div class="pui-ctrl-top"><span class="pui-lbl">' +
-        esc(n.label) +
-        '</span><span class="pui-kv-v" data-pui-val-lbl="' +
-        id +
-        '">' +
-        esc(n.value) +
-        esc(n.unit || "") +
-        '</span></div><input type="range" min="' +
-        esc(n.min != null ? n.min : 0) +
-        '" max="' +
-        esc(n.max != null ? n.max : 100) +
-        '" step="' +
-        esc(n.step != null ? n.step : 1) +
-        '" value="' +
-        esc(n.value != null ? n.value : 0) +
-        '" data-pui-act="slider" data-pui-id="' +
-        id +
-        '" data-pui-unit="' +
-        esc(n.unit || "") +
-        '"></div>'
-      );
-    }
-    if (k === "select") {
-      const opts = (n.options || [])
-        .map(
-          (o) =>
-            '<option value="' +
-            esc(o) +
-            '"' +
-            (String(o) === String(n.value) ? " selected" : "") +
-            ">" +
-            esc(o) +
-            "</option>"
-        )
-        .join("");
-      return (
-        '<div class="pui-ctrl"><span class="pui-lbl">' +
-        esc(n.label) +
-        '</span><select data-pui-act="change" data-pui-id="' +
-        id +
-        '">' +
-        opts +
-        "</select></div>"
-      );
-    }
-    if (k === "number") {
-      return (
-        '<div class="pui-ctrl"><span class="pui-lbl">' +
-        esc(n.label) +
-        '</span><input type="number" min="' +
-        esc(n.min != null ? n.min : 0) +
-        '" max="' +
-        esc(n.max != null ? n.max : 100) +
-        '" step="' +
-        esc(n.step != null ? n.step : 1) +
-        '" value="' +
-        esc(n.value != null ? n.value : 0) +
-        '" data-pui-act="number" data-pui-id="' +
-        id +
-        '"></div>'
-      );
-    }
-    if (k === "text") {
-      return (
-        '<div class="pui-ctrl"><span class="pui-lbl">' +
-        esc(n.label) +
-        '</span><input type="' +
-        (n.password ? "password" : "text") +
-        '" value="' +
-        esc(n.value || "") +
-        '" placeholder="' +
-        esc(n.placeholder || "") +
-        '" data-pui-act="text" data-pui-id="' +
-        id +
-        '"></div>'
-      );
-    }
-    if (k === "list") {
-      return (
-        '<div class="pui-stack">' +
-        (n.items || [])
-          .map(
-            (it, i) =>
-              '<button type="button" class="pui-btn pui-btn-secondary" style="display:flex;justify-content:space-between" data-pui-act="select" data-pui-id="' +
-              id +
-              '" data-pui-val="' +
-              i +
-              '"><span>' +
-              esc(it.label || it) +
-              '</span><span class="pui-sub">' +
-              esc(it.value || "") +
-              "</span></button>"
-          )
-          .join("") +
-        "</div>"
-      );
-    }
-    return "";
-  }
-
   const THEMES = {
-    dark: {
-      bg: "#0B1120",
-      bar: "#0F172A",
-      surface: "#1E293B",
-      border: "#334155",
-      text: "#CBD5E1",
-      title: "#F8FAFC",
-      muted: "#94A3B8",
-      accent: "#38BDF8",
-      focus: "#F59E0B",
-    },
-    light: {
-      bg: "#F8FAFC",
-      bar: "#E2E8F0",
-      surface: "#FFFFFF",
-      border: "#CBD5E1",
-      text: "#1E293B",
-      title: "#0F172A",
-      muted: "#64748B",
-      accent: "#0284C7",
-      focus: "#D97706",
-    },
-    high_contrast: {
-      bg: "#000000",
-      bar: "#000000",
-      surface: "#0A0A0A",
-      border: "#FFFFFF",
-      text: "#FFFFFF",
-      title: "#FFFFFF",
-      muted: "#00FFFF",
-      accent: "#00FFFF",
-      focus: "#FFFF00",
-    },
+    dark: mkT("0B1120 0F172A 1E293B 334155 CBD5E1 F8FAFC 94A3B8 38BDF8 F59E0B"),
+    light: mkT("F8FAFC E2E8F0 FFFFFF CBD5E1 1E293B 0F172A 64748B 0284C7 D97706"),
+    high_contrast: mkT("000000 000000 0A0A0A FFFFFF FFFFFF FFFFFF 00FFFF 00FFFF FFFF00"),
+  };
+  const D0 = THEMES.dark;
+  const ACCENTS = {
+    cyan: D0.accent, gold: D0.focus, gold_hi: "#FBBF24", green: "#10B981", ok: "#10B981",
+    warn: "#FBBF24", red: "#EF4444", err: "#EF4444", info: D0.accent, white: D0.title, muted: D0.muted,
   };
 
   const ICON_PATHS = {
@@ -369,125 +43,100 @@
     error: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM9 9l6 6M15 9l-6 6",
     chart: "M4 20h16M7 16v-5M12 16V8M17 16v-9",
     info: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM12 11v5M12 7h.01",
+    lock: "M5 11h14v10H5zM8 11V7a4 4 0 0 1 8 0v4",
   };
 
+  const EM = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+  const E = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => EM[c]);
+  const AC = (k) => {
+    const v = ACCENTS[String(k || "cyan").toLowerCase()];
+    return typeof v === "string" ? v : D0.accent;
+  };
+  const D = (c, b, x = "") => `<div class="pui-${c}"${x}>${b}</div>`;
+  const S = (c, b, x = "") => `<span class="pui-${c}"${x}>${b}</span>`;
+  const K = (n) => (n.children || []).map(renderNodeHtml).join("");
+  const A = (a, id, x = "") => ` data-pui-act="${a}" data-pui-id="${id}"${x}`;
+  const NA = (n) => ` min="${E(n.min ?? 0)}" max="${E(n.max ?? 100)}" step="${E(n.step ?? 1)}" value="${E(n.value ?? 0)}"`;
+
   function iconSvg(name, size) {
-    const key = String(name || "").trim().toLowerCase();
-    const d = ICON_PATHS[key];
-    if (!d) return "";
-    const sz = Number(size || 14);
-    return (
-      '<svg class="pui-ico" width="' +
-      sz +
-      '" height="' +
-      sz +
-      '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" ' +
-      'stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:5px">' +
-      '<path d="' +
-      d +
-      '"/></svg>'
-    );
+    const d = ICON_PATHS[String(name || "").trim().toLowerCase()];
+    if (typeof d !== "string") return "";
+    const z = +(size || 14);
+    return `<svg class="pui-ico" width="${z}" height="${z}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:-2px;margin-right:5px"><path d="${d}"/></svg>`;
+  }
+
+  const R = {
+    __proto__: null,
+    grid: (n) => D("grid", K(n), ` style="--pui-cols:${Math.max(1, +(n.cols || 2))}"`),
+    row: (n) => D("row", K(n)),
+    col: (n) => D("stack", K(n)),
+    card: (n, _, ac) => D("card", (n.title ? D("ctitle", E(n.title)) : "") + D("stack", K(n)), n.accent ? ` style="border-top:2px solid ${ac}"` : ""),
+    divider: (n) => D("div", E(n.label || "")),
+    metric: (n, _, ac) => D("card", D("ctitle", E(n.label)) + D("mval", E(n.value) + S("munit", E(n.unit || ""), ` style="color:${ac}"`)) + (n.trend ? D("mtrend", E(n.trend)) : ""), ` style="border-top:2px solid ${ac}"`),
+    gauge: (n, _, ac) => {
+      const mn = +(n.min || 0), mx = +(n.max || 100), v = +(n.value || 0);
+      const dash = Math.round(Math.max(0, Math.min(1, mx === mn ? 0 : (v - mn) / (mx - mn))) * 126);
+      const p = (c, x = "") => `<path d="M16 62 A44 44 0 0 1 104 62" fill="none" stroke="${c}" stroke-width="10" stroke-linecap="round"${x}/>`;
+      return D("card pui-gauge", D("ctitle", E(n.label)) + `<svg width="120" height="72" viewBox="0 0 120 72">${p("#334155")}${p(ac, ` stroke-dasharray="${dash} 140"`)}</svg>` + D("mval", E(n.value) + S("munit", E(n.unit || "")), ' style="font-size:1.3rem;margin-top:-18px"'), ` style="border-top:2px solid ${ac}"`);
+    },
+    progress: (n, _, ac) => {
+      const pct = Math.max(0, Math.min(100, Math.round((100 * +(n.value || 0)) / (+(n.max || 100) || 1))));
+      return D("ctrl", D("ctrl-top", S("lbl", E(n.label)) + S("sub", pct + "%")) + D("pbar", D("pfill", "", ` style="width:${pct}%;background:${ac}"`)));
+    },
+    sparkline: (n, _, ac) => {
+      const pts = Array.isArray(n.data) ? n.data.map(Number).filter(Number.isFinite) : [];
+      const mn = pts.length ? Math.min(...pts) : 0, mx = pts.length ? Math.max(...pts) : 1, sp = mx - mn || 1;
+      const d = pts.map((v, i) => `${i ? "L" : "M"}${((pts.length > 1 ? i / (pts.length - 1) : 0.5) * 200).toFixed(1)},${(52 - ((v - mn) / sp) * 44).toFixed(1)}`).join(" ");
+      return D("card", D("ctrl-top", S("ctitle", E(n.label), ' style="margin:0"') + S("kv-v", `${E(pts.length ? pts[pts.length - 1] : "--")} ${E(n.unit || "")}`, ` style="color:${ac}"`)) + `<svg viewBox="0 0 200 56" style="width:100%;height:54px;display:block" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="${ac}" stroke-width="2.5" stroke-linejoin="round"/></svg>`);
+    },
+    badge: (n) => {
+      const c = AC(n.tone || "info");
+      return D("kv", S("kv-k", E(n.label)) + S("pill", E(n.text), ` style="color:${c};border-color:${c}"`));
+    },
+    kv: (n) => D("kv", S("kv-k", E(n.label)) + S("kv-v", E(n.value))),
+    button: (n, id) => `<button type="button" class="pui-btn pui-btn-${E(n.variant || "primary")}"${A("click", id)}>${E(n.label)}</button>`,
+    switch: (n, id) => D("ctrl-top", S("lbl", E(n.label)) + `<button type="button" class="pui-sw${n.value ? " on" : ""}"${A("toggle", id, ` data-pui-val="${n.value ? 0 : 1}"`)}></button>`),
+    slider: (n, id) => D("ctrl", D("ctrl-top", S("lbl", E(n.label)) + S("kv-v", E(n.value) + E(n.unit || ""), ` data-pui-val-lbl="${id}"`)) + `<input type="range"${NA(n)}${A("slider", id, ` data-pui-unit="${E(n.unit || "")}"`)}>`),
+    select: (n, id) => D("ctrl", S("lbl", E(n.label)) + `<select${A("change", id)}>${(n.options || []).map((o) => `<option value="${E(o)}"${String(o) === String(n.value) ? " selected" : ""}>${E(o)}</option>`).join("")}</select>`),
+    number: (n, id) => D("ctrl", S("lbl", E(n.label)) + `<input type="number"${NA(n)}${A("number", id)}>`),
+    text: (n, id) => D("ctrl", S("lbl", E(n.label)) + `<input type="${n.password ? "password" : "text"}" value="${E(n.value || "")}" placeholder="${E(n.placeholder || "")}"${A("text", id)}>`),
+    list: (n, id) => D("stack", (n.items || []).map((it, i) => `<button type="button" class="pui-btn pui-btn-secondary" style="display:flex;justify-content:space-between"${A("select", id, ` data-pui-val="${i}"`)}><span>${E(it.label || it)}</span>${S("sub", E(it.value || ""))}</button>`).join("")),
+  };
+
+  function renderNodeHtml(n) {
+    const fn = n && typeof n === "object" && R[n.type];
+    return fn ? fn(n, E(n.id || ""), AC(n.accent)) : "";
   }
 
   function renderModelHtml(model) {
     const m = model || {};
-    const themeName = String(m.theme || "dark").toLowerCase();
-    const tok = Object.assign({}, THEMES[themeName] || THEMES.dark, m.theme_tokens || {});
-    const themeStyle =
-      "--pui-bg:" +
-      tok.bg +
-      ";--pui-bar:" +
-      tok.bar +
-      ";--pui-surface:" +
-      tok.surface +
-      ";--pui-border:" +
-      tok.border +
-      ";--pui-text:" +
-      tok.text +
-      ";--pui-title:" +
-      tok.title +
-      ";--pui-muted:" +
-      tok.muted +
-      ";--pui-accent:" +
-      tok.accent +
-      ";--pui-focus:" +
-      tok.focus;
+    const tn = String(m.theme || "dark").toLowerCase();
+    const tok = { ...(THEMES[tn] && THEMES[tn].bg ? THEMES[tn] : D0), ...(m.theme_tokens || {}) };
     const screens = Array.isArray(m.screens) ? m.screens : [];
-    const activeIdx = Math.max(0, Math.min(screens.length - 1, Number(m.active_screen || 0)));
-    const cur = screens[activeIdx];
-    const b = m.board || {};
-    const sub = [b.hostname || b.board_id || "", b.chip || "", b.display || "", b.input || ""]
-      .filter(Boolean)
-      .join(" · ");
-    const notif = m.notifications && typeof m.notifications === "object" ? m.notifications : null;
-    const unread = notif && Number(notif.unread || 0) > 0 ? Number(notif.unread) : 0;
-    const badgeHtml = unread
-      ? '<span class="pui-pill" style="color:' +
-        accentColor("warn") +
-        ";border-color:" +
-        accentColor("warn") +
-        '">' +
-        iconSvg("bell", 12) +
-        unread +
-        "</span>"
+    const idx = Math.max(0, Math.min(screens.length - 1, +(m.active_screen || 0)));
+    const cur = screens[idx], b = m.board || {};
+    const sub = [b.hostname || b.board_id || "", b.chip || "", b.display || "", b.input || ""].filter(Boolean).join(" · ");
+    const nf = m.notifications && typeof m.notifications === "object" ? m.notifications : null;
+    const unread = nf && +(nf.unread || 0) > 0 ? +nf.unread : 0;
+    const wc = AC("warn");
+    const badge = unread ? S("pill", iconSvg("bell", 12) + unread, ` style="color:${wc};border-color:${wc}"`) : "";
+    const tabs = screens.length > 1
+      ? D("tabs", screens.map((s, i) => `<button type="button" class="pui-tab${i === idx ? " active" : ""}" data-pui-tab="${i}">${iconSvg(s.icon, 13)}${E(s.title || "Tab " + (i + 1))}</button>`).join(""))
       : "";
-    const tabsHtml =
-      screens.length > 1
-        ? '<div class="pui-tabs">' +
-          screens
-            .map(
-              (s, i) =>
-                '<button type="button" class="pui-tab' +
-                (i === activeIdx ? " active" : "") +
-                '" data-pui-tab="' +
-                i +
-                '">' +
-                iconSvg(s.icon, 13) +
-                esc(s.title || "Tab " + (i + 1)) +
-                "</button>"
-            )
-            .join("") +
-          "</div>"
-        : "";
-    const bodyHtml =
-      cur && Array.isArray(cur.children) && cur.children.length
-        ? cur.children.map(renderNodeHtml).join("")
-        : '<div class="pui-empty">No active UI widgets.</div>';
-    const actNotif = notif && notif.active ? notif.active : null;
-    const toastMsg = actNotif ? actNotif.message : m.toast;
-    const toastLevel = actNotif ? String(actNotif.level || "info") : "info";
-    const toastCol = accentColor(toastLevel);
-    const toastHtml = toastMsg
-      ? '<div class="pui-toast" data-pui-level="' +
-        esc(toastLevel) +
-        '" style="border-color:' +
-        toastCol +
-        ";color:" +
-        toastCol +
-        '">' +
-        iconSvg((actNotif && actNotif.icon) || "bell", 14) +
-        esc(toastMsg) +
-        "</div>"
+    const body = cur && Array.isArray(cur.children) && cur.children.length
+      ? cur.children.map(renderNodeHtml).join("")
+      : D("empty", "No active UI widgets.");
+    const act = nf && nf.active ? nf.active : null;
+    const tMsg = act ? act.message : m.toast;
+    const tLvl = act ? String(act.level || "info") : "info";
+    const tc = AC(tLvl);
+    const toast = tMsg
+      ? D("toast", iconSvg((act && act.icon) || "bell", 14) + E(tMsg), ` data-pui-level="${E(tLvl)}" style="border-color:${tc};color:${tc}"`)
       : "";
-    return (
-      '<div class="pui-shell" data-pui-theme="' +
-      esc(themeName) +
-      '" style="' +
-      themeStyle +
-      '">' +
-      '<div class="pui-hdr"><div><div class="pui-title">' +
-      esc(m.title || "PylotOS") +
-      '</div><div class="pui-sub">' +
-      esc(sub) +
-      "</div></div>" +
-      badgeHtml +
-      "</div>" +
-      tabsHtml +
-      '<div class="pui-stack">' +
-      bodyHtml +
-      "</div>" +
-      toastHtml +
-      "</div>"
+    return D(
+      "shell",
+      D("hdr", `<div>${D("title", E(m.title || "PylotOS"))}${D("sub", E(sub))}</div>${badge}`) + tabs + D("stack", body) + toast,
+      ` data-pui-theme="${E(tn)}" style="${TK.map((k) => `--pui-${k}:${E(tok[k])}`).join(";")}"`
     );
   }
 
@@ -495,45 +144,26 @@
     if (!container) return;
     container.innerHTML = renderModelHtml(model);
     if (typeof onEvent !== "function") return;
-    container.querySelectorAll("[data-pui-tab]").forEach((el) => {
-      el.addEventListener("click", () =>
-        onEvent({ id: "__screen__", type: "screen", value: Number(el.dataset.puiTab) })
-      );
-    });
+    container.querySelectorAll("[data-pui-tab]").forEach((el) =>
+      el.addEventListener("click", () => onEvent({ id: "__screen__", type: "screen", value: +el.dataset.puiTab }))
+    );
     container.querySelectorAll("[data-pui-act]").forEach((el) => {
-      const act = el.dataset.puiAct;
-      const id = el.dataset.puiId;
-      if (act === "click") {
-        el.addEventListener("click", () => onEvent({ id, type: "click", value: true }));
-      } else if (act === "toggle") {
-        el.addEventListener("click", () =>
-          onEvent({ id, type: "change", value: el.dataset.puiVal === "1" })
-        );
-      } else if (act === "select") {
-        el.addEventListener("click", () =>
-          onEvent({ id, type: "select", value: Number(el.dataset.puiVal) })
-        );
-      } else if (act === "slider") {
-        el.addEventListener("input", () => {
-          const lbl = container.querySelector('[data-pui-val-lbl="' + id + '"]');
-          if (lbl) lbl.textContent = el.value + (el.dataset.puiUnit || "");
-        });
-        el.addEventListener("change", () => onEvent({ id, type: "change", value: Number(el.value) }));
-      } else if (act === "number") {
-        el.addEventListener("change", () => onEvent({ id, type: "change", value: Number(el.value) }));
-      } else if (act === "change" || act === "text") {
-        el.addEventListener("change", () => onEvent({ id, type: "change", value: el.value }));
+      const act = el.dataset.puiAct, id = el.dataset.puiId;
+      if (act === "click") el.addEventListener("click", () => onEvent({ id, type: "click", value: true }));
+      else if (act === "toggle") el.addEventListener("click", () => onEvent({ id, type: "change", value: el.dataset.puiVal === "1" }));
+      else if (act === "select") el.addEventListener("click", () => onEvent({ id, type: "select", value: +el.dataset.puiVal }));
+      else if (act === "slider" || act === "number" || act === "change" || act === "text") {
+        if (act === "slider") {
+          el.addEventListener("input", () => {
+            const lbl = container.querySelector(`[data-pui-val-lbl="${id}"]`);
+            if (lbl) lbl.textContent = el.value + (el.dataset.puiUnit || "");
+          });
+        }
+        const isNum = act === "slider" || act === "number";
+        el.addEventListener("change", () => onEvent({ id, type: "change", value: isNum ? +el.value : el.value }));
       }
     });
   }
 
-  return {
-    ACCENTS,
-    THEMES,
-    ICON_PATHS,
-    iconSvg,
-    renderNodeHtml,
-    renderModelHtml,
-    mount,
-  };
+  return { ACCENTS, THEMES, ICON_PATHS, iconSvg, renderNodeHtml, renderModelHtml, mount };
 });

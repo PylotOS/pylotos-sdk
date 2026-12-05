@@ -13,37 +13,29 @@ import asyncio
 import hal
 
 
-async def _sleep_ms(ms):
-    if hasattr(asyncio, "sleep_ms"):
-        await asyncio.sleep_ms(ms)
-    else:
-        await asyncio.sleep(ms / 1000.0)
+async def _poll_into(fn, buf, poll_ms, timeout_ms, empty=0):
+    elapsed = 0
+    while True:
+        res = fn(buf, 0)
+        if res is not None and (empty is None or res > 0):
+            return res
+        if timeout_ms > 0 and elapsed >= timeout_ms:
+            return empty
+        if hasattr(asyncio, "sleep_ms"):
+            await asyncio.sleep_ms(poll_ms)
+        else:
+            await asyncio.sleep(poll_ms / 1000.0)
+        elapsed += poll_ms
 
 
 async def recv_can_into(buf, poll_ms=5, timeout_ms=0):
     """Cooperatively wait for a CAN/TWAI frame on `hal.can` into pre-allocated `buf` (zero-copy)."""
-    elapsed = 0
-    while True:
-        res = hal.can.recv_into(buf, 0)
-        if res is not None:
-            return res
-        if timeout_ms > 0 and elapsed >= timeout_ms:
-            return None
-        await _sleep_ms(poll_ms)
-        elapsed += poll_ms
+    return await _poll_into(hal.can.recv_into, buf, poll_ms, timeout_ms, None)
 
 
 async def read_rs485_into(buf, poll_ms=5, timeout_ms=0):
     """Cooperatively wait for bytes on `hal.rs485` into pre-allocated `buf` (zero-copy)."""
-    elapsed = 0
-    while True:
-        n = hal.rs485.read_into(buf, 0)
-        if n > 0:
-            return n
-        if timeout_ms > 0 and elapsed >= timeout_ms:
-            return 0
-        await _sleep_ms(poll_ms)
-        elapsed += poll_ms
+    return await _poll_into(hal.rs485.read_into, buf, poll_ms, timeout_ms, 0)
 
 
 def pack_dmx512_frame(channels, start_code=0x00):
@@ -63,27 +55,27 @@ def pack_dmx512_frame(channels, start_code=0x00):
     return bytes(out)
 
 
+_OBD2_PIDS = {
+    0x0C: ("engine_rpm", "rpm", 1, 4, 0, True),
+    0x0D: ("vehicle_speed", "km/h", 1, 1, 0, False),
+    0x05: ("coolant_temp", "C", 1, 1, -40, False),
+    0x11: ("throttle_pct", "%", 100, 255, 0, False),
+    0x04: ("engine_load", "%", 100, 255, 0, False),
+}
+
+
 def decode_obd2_pid(data):
     """Decode an SAE J1979 OBD-II Mode 0x01 response frame (`[len, 0x41, pid, A, B, ...]`)."""
     if not data or len(data) < 4:
         raise ValueError("short OBD-II frame")
-    mode = data[1]
-    pid = data[2]
-    if mode != 0x41:
+    if data[1] != 0x41:
         raise ValueError("not OBD-II mode 0x01 response")
+    pid = data[2]
     a = data[3]
     b = data[4] if len(data) > 4 else 0
-    if pid == 0x0C:
-        return {"pid": 0x0C, "name": "engine_rpm", "value": ((a << 8) | b) // 4, "unit": "rpm"}
-    if pid == 0x0D:
-        return {"pid": 0x0D, "name": "vehicle_speed", "value": a, "unit": "km/h"}
-    if pid == 0x05:
-        return {"pid": 0x05, "name": "coolant_temp", "value": a - 40, "unit": "C"}
-    if pid == 0x11:
-        return {"pid": 0x11, "name": "throttle_pct", "value": (a * 100) // 255, "unit": "%"}
-    if pid == 0x04:
-        return {"pid": 0x04, "name": "engine_load", "value": (a * 100) // 255, "unit": "%"}
-    return {"pid": pid, "name": "raw", "value": a, "unit": ""}
+    name, unit, mul, div, off, two = _OBD2_PIDS.get(pid, ("raw", "", 1, 1, 0, False))
+    raw = ((a << 8) | b) if two else a
+    return {"pid": pid, "name": name, "value": (raw * mul) // div + off, "unit": unit}
 
 
 def format_can_frame(arb_id, data, extended=False):

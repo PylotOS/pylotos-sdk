@@ -1,12 +1,5 @@
 """Declarative, reactive multi-display & 6-input Application Runtime (`pylotos.ui.app`)."""
 
-try:
-    import asyncio
-except ImportError:
-    import uasyncio as asyncio  # type: ignore
-
-import time
-
 import hal
 from pylotos.ui import theme
 from pylotos.ui.canvas import Canvas
@@ -14,18 +7,19 @@ from pylotos.ui.components import Screen
 from pylotos.ui.notifications import NotificationManager
 from pylotos.ui.profile import DisplayProfile, InputProfile
 from pylotos.ui.state import State
+from pylotos.ui.theme import _sleep_ms, _ticks_diff, _ticks_ms
 from pylotos.ui.widgets import ConfirmDialog, TextInputModal, draw_footer, draw_status_bar
 
-_ticks_ms = getattr(time, "ticks_ms", lambda: int(time.monotonic() * 1000))
-_ticks_diff = getattr(time, "ticks_diff", lambda a, b: a - b)
-_ticks_add = getattr(time, "ticks_add", lambda a, b: a + b)
-
-
-async def _sleep_ms(ms):
-    if hasattr(asyncio, "sleep_ms"):
-        await asyncio.sleep_ms(ms)
-    else:
-        await asyncio.sleep(ms / 1000.0)
+_EDIT_KEYS = {
+    theme.KEY_DOWN: "inc",
+    theme.KEY_RIGHT: "inc",
+    theme.KEY_UP: "dec",
+    theme.KEY_LEFT: "dec",
+}
+_NAV_KEYS = {theme.KEY_DOWN: 1, theme.KEY_UP: -1}
+_NAV_CHARS = {"j": 1, ".": 1, "k": -1, ";": -1}
+_LR_KEYS = {theme.KEY_RIGHT: ("inc", 1), theme.KEY_LEFT: ("dec", -1)}
+_EDIT_PRIMARIES = ("single_btn", "rotary", "rotary_touch", "buttons")
 
 
 class _RenderCtx:
@@ -71,15 +65,24 @@ class App:
         self._touch_drag_y = None
         self._widgets_by_id = {}
         self._focus_lists = []
+        self._frame_layout = None
+        self._frame_leaves = None
+        self._bg_tasks = set()
         self.input_profile = InputProfile.detect()
         self.display_profile = DisplayProfile.detect()
 
         self._index_tree()
         self.state.subscribe(self._on_state_change)
-        theme.theme_manager.subscribe(self._on_theme_change)
 
     def _on_theme_change(self, _name):
         self.mark_dirty()
+
+    def close(self):
+        """Unsubscribe theme/state listeners and drop cached frame layout."""
+        theme.theme_manager.unsubscribe(self._on_theme_change)
+        self.state.unsubscribe(self._on_state_change)
+        self._frame_layout = None
+        self._frame_leaves = None
 
     def _index_tree(self):
         self._widgets_by_id = {}
@@ -163,7 +166,12 @@ class App:
         self.editing = False
         self.scroll_y = 0
         self.page_idx = 0
+        self._frame_layout = None
+        self._frame_leaves = None
         self.mark_dirty()
+
+    def _step_screen(self, delta):
+        self.set_screen((self.active_screen + delta) % len(self.screens))
 
     def focused_widget(self):
         fl = self._focus_lists[self.active_screen] if self.active_screen < len(self._focus_lists) else []
@@ -177,7 +185,7 @@ class App:
         fl = self._focus_lists[self.active_screen] if self.active_screen < len(self._focus_lists) else []
         if not fl:
             if len(self.screens) > 1:
-                self.set_screen((self.active_screen + delta) % len(self.screens))
+                self._step_screen(delta)
             return
         self.focus_idx = (self.focus_idx + delta) % len(fl)
         self.mark_dirty()
@@ -222,7 +230,7 @@ class App:
             self._touch_drag_y = ty
             prof = cv.profile if cv is not None else self.display_profile
             if prof.show_status_bar and ty < prof.status_h and len(self.screens) > 1:
-                self.set_screen((self.active_screen + 1) % len(self.screens))
+                self._step_screen(1)
                 return True
             hit = self._find_widget_at(tx, ty)
             if hit is not None:
@@ -252,10 +260,10 @@ class App:
             self._touch_drag_y = None
             if len(self.screens) > 1:
                 if code == theme.KEY_LEFT:
-                    self.set_screen((self.active_screen + 1) % len(self.screens))
+                    self._step_screen(1)
                     return True
                 if code == theme.KEY_RIGHT:
-                    self.set_screen((self.active_screen - 1) % len(self.screens))
+                    self._step_screen(-1)
                     return True
             return False
 
@@ -294,11 +302,9 @@ class App:
 
         # 5. Two-stage Edit mode (essential for 1-button and Rotary Encoder boards)
         if self.editing and fw is not None:
-            if code in (theme.KEY_DOWN, theme.KEY_RIGHT):
-                fw.handle_input("inc", None, self)
-                return True
-            if code in (theme.KEY_UP, theme.KEY_LEFT):
-                fw.handle_input("dec", None, self)
+            act = _EDIT_KEYS.get(code)
+            if act is not None:
+                fw.handle_input(act, None, self)
                 return True
             if code in (theme.KEY_ENTER, theme.KEY_ESC, theme.KEY_BACKSPACE):
                 self.editing = False
@@ -307,42 +313,31 @@ class App:
             return False
 
         # 6. Navigation mode (1-button, 3-button, Rotary, QWERTY, Trackball)
-        if code == theme.KEY_DOWN or ch in ("j", "."):
-            self._move_focus(1)
-            return True
-        if code == theme.KEY_UP or ch in ("k", ";"):
-            self._move_focus(-1)
+        mv = _NAV_KEYS.get(code) or _NAV_CHARS.get(ch)
+        if mv:
+            self._move_focus(mv)
             return True
         if code == theme.KEY_TAB:
             if len(self.screens) > 1:
-                self.set_screen((self.active_screen + 1) % len(self.screens))
+                self._step_screen(1)
             else:
                 self._move_focus(1)
             return True
-        if code == theme.KEY_RIGHT:
+        lr = _LR_KEYS.get(code)
+        if lr is not None:
             if fw is not None and getattr(fw, "editable", False):
-                fw.handle_input("inc", None, self)
+                fw.handle_input(lr[0], None, self)
                 return True
             if len(self.screens) > 1:
-                self.set_screen((self.active_screen + 1) % len(self.screens))
+                self._step_screen(lr[1])
                 return True
-        if code == theme.KEY_LEFT:
-            if fw is not None and getattr(fw, "editable", False):
-                fw.handle_input("dec", None, self)
-                return True
-            if len(self.screens) > 1:
-                self.set_screen((self.active_screen - 1) % len(self.screens))
-                return True
-        if code == theme.KEY_ENTER:
-            if fw is not None:
-                if getattr(fw, "editable", False) and self.input_profile.primary in (
-                    "single_btn", "rotary", "rotary_touch", "buttons"
-                ):
-                    self.editing = True
-                    self.mark_dirty()
-                else:
-                    fw.handle_input("activate", None, self)
-                return True
+        if code == theme.KEY_ENTER and fw is not None:
+            if getattr(fw, "editable", False) and self.input_profile.primary in _EDIT_PRIMARIES:
+                self.editing = True
+                self.mark_dirty()
+            else:
+                fw.handle_input("activate", None, self)
+            return True
         if code in (theme.KEY_ESC, theme.KEY_BACKSPACE):
             self.stop()
             return True
@@ -424,7 +419,8 @@ class App:
         hdr_title = scr.title if len(self.screens) == 1 else "{} ({}/{})".format(
             scr.title, self.active_screen + 1, len(self.screens)
         )
-        queued_cnt = max(0, self.notifications.pending_count - (1 if self.notifications.active() else 0))
+        act = self.notifications.active()
+        queued_cnt = max(0, self.notifications.pending_count - (1 if act else 0))
         top_h = draw_status_bar(cv, hdr_title, icon=getattr(scr, "icon", ""), badge_count=queued_cnt)
         mode = "edit" if self.editing else "nav"
         hint = self.input_profile.hint_for(mode, compact=cv.width < 200)
@@ -434,10 +430,13 @@ class App:
         top = top_h + (2 if top_h else 1)
         bot = cv.height - foot_h - (2 if foot_h else 1)
         view_h = max(12, bot - top)
+        first_band = getattr(cv, "is_first_band", True)
 
         # Micro OLED (72x40): page one leaf widget cleanly at a time
         if cv.profile.kind == "micro_mono":
-            leaves = self._flatten_leaf_widgets(scr)
+            if first_band or self._frame_leaves is None or self._frame_leaves[0] is not scr:
+                self._frame_leaves = (scr, self._flatten_leaf_widgets(scr))
+            leaves = self._frame_leaves[1]
             if leaves:
                 if self.page_idx >= len(leaves):
                     self.page_idx = 0
@@ -450,38 +449,50 @@ class App:
             return
 
         # Standard / Wide / Square / Portrait / OLED / Round scrollable vertical stack
-        gap = 2 if pal["mono"] else 4
-        # First pass: compute vertical layout & ensure focused widget is visible
-        y_layout = 0
-        positions = []
-        for ch in scr.children:
-            lx, rx = cv.profile.safe_x_bounds(top, top + view_h)
-            if cv.profile.is_round:
-                est_y = top + y_layout - self.scroll_y
-                lx, rx = cv.profile.safe_x_bounds(max(top, est_y), min(bot, est_y + 28))
-            cw = max(24, rx - lx)
-            ch_h = ch.measure_h(cv.profile, cw)
-            positions.append((ch, lx, y_layout, cw, ch_h))
-            y_layout += ch_h + gap
+        if (
+            first_band
+            or self._frame_layout is None
+            or self._frame_layout[0] is not scr
+            or self._frame_layout[1] != (cv.width, cv.height)
+        ):
+            gap = 2 if pal["mono"] else 4
+            y_layout = 0
+            positions = []
+            base_lx, base_rx = cv.profile.safe_x_bounds(top, top + view_h)
+            for ch in scr.children:
+                if cv.profile.is_round:
+                    est_y = top + y_layout - self.scroll_y
+                    lx, rx = cv.profile.safe_x_bounds(max(top, est_y), min(bot, est_y + 28))
+                else:
+                    lx, rx = base_lx, base_rx
+                cw = max(24, rx - lx)
+                ch_h = ch.measure_h(cv.profile, cw)
+                positions.append((ch, lx, y_layout, cw, ch_h))
+                y_layout += ch_h + gap
+            total_h = max(0, y_layout - gap)
+            fw = self.focused_widget()
+            if fw is not None and first_band:
+                for ch, _lx, cy, _cw, ch_h in positions:
+                    if ch is fw or self._contains(ch, fw):
+                        if cy < self.scroll_y:
+                            self.scroll_y = cy
+                        elif cy + ch_h > self.scroll_y + view_h:
+                            self.scroll_y = max(0, cy + ch_h - view_h)
+                        break
+            max_scroll = max(0, total_h - view_h)
+            if self.scroll_y > max_scroll:
+                self.scroll_y = max_scroll
+            self._frame_layout = (scr, (cv.width, cv.height), positions)
+        else:
+            positions = self._frame_layout[2]
 
-        total_h = max(0, y_layout - gap)
-        # Keep focused widget scrolled into view on band 0
-        fw = self.focused_widget()
-        if fw is not None and getattr(cv, "is_first_band", True):
-            for ch, _lx, cy, _cw, ch_h in positions:
-                if ch is fw or self._contains(ch, fw):
-                    if cy < self.scroll_y:
-                        self.scroll_y = cy
-                    elif cy + ch_h > self.scroll_y + view_h:
-                        self.scroll_y = max(0, cy + ch_h - view_h)
-                    break
-        max_scroll = max(0, total_h - view_h)
-        if self.scroll_y > max_scroll:
-            self.scroll_y = max_scroll
-
+        band_top = getattr(cv, "_y_off", 0)
+        band_bot = band_top + getattr(cv, "_band_h", cv.height)
         for ch, lx, cy, cw, ch_h in positions:
             sy = top + cy - self.scroll_y
             if sy + ch_h <= top or sy >= bot:
+                continue
+            if not first_band and (sy + ch_h <= band_top or sy >= band_bot):
                 continue
             if cv.profile.is_round:
                 lx, rx = cv.profile.safe_x_bounds(max(top, sy), min(bot, sy + ch_h))
@@ -490,7 +501,6 @@ class App:
             ch.draw(cv, lx, sy, cw, ch_h, ctx)
 
         # Leveled notification / toast overlay
-        act = self.notifications.active()
         if act is not None and act.get("message"):
             msg = act["message"]
             lvl_col = pal.get(act.get("level", "info"), pal["focus"])
@@ -548,6 +558,8 @@ class App:
         )
 
         try:
+            self.state.subscribe(self._on_state_change)
+            theme.theme_manager.subscribe(self._on_theme_change)
             self._sync_web()
             while not self._stop_req:
                 if callable(should_stop) and should_stop():
@@ -588,6 +600,8 @@ class App:
         finally:
             self._running = False
             theme.theme_manager.unsubscribe(self._on_theme_change)
+            self._frame_layout = None
+            self._frame_leaves = None
             if self.shell is not None and getattr(self.shell, "active_ui_app", None) is self:
                 self.shell.active_ui_app = None
                 if hasattr(self.shell, "web_svc"):

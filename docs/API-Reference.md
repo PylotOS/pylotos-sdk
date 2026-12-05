@@ -14,9 +14,9 @@ Quick-lookup reference for every module shipped in `pylotos-sdk` and exposed by 
 | **Data Widgets** | `Metric(label, value, unit="", accent="cyan")`, `Gauge(label, value, min, max, unit="")`, `Sparkline(label, values, unit="")`, `ProgressBar(label, value, max=100)`, `StatusBadge(label, value, tone="ok")`, `KeyValue(key, value)`, `ListView(items)`, `CanvasBox(height=48, draw=fn, label="")`. |
 | **Interactive Controls** | `Button(label, on_click, shortcut="")`, `Switch(label, binding)`, `Slider(label, binding, min, max, step=1, unit="")`, `Select(label, binding, options, on_change=None)`, `TextField(label, binding, password=False)`, `NumberField(label, binding, min, max, step=1)`. |
 | `ui.theme_manager` | `set_theme("dark" \| "light" \| "high_contrast")`, `palette_for(mono=False)`, `web_tokens()`, `subscribe(fn)`. |
-| `ui.NotificationManager` | `push(msg, level="info", duration_ms=2500, icon=None, title="")`, `active()`, `history()`, `mark_all_read()`, `unread_count`. |
-| `ui.fonts` | `draw_text(cv, text, x, y, col=None, font="sm"\|"md"\|"lg"\|"xl", max_width=0)`, `measure_text(text, font="sm")`, `encode_rle_bitmap(width, height, rows)`, `register_font(name, height, glyphs, spacing=1)`. |
-| `ui.icons` | `draw_icon(cv, name, x, y, col=None, size=16)` — 20 built-in icons (`home`, `wifi`, `ble`, `battery`, `bolt`, `cpu`, `temp`, `settings`, `apps`, `terminal`, `shield`, `bell`, `cloud`, `sd`, `play`, `check`, `warn`, `error`, `chart`, `lock`). |
+| `ui.NotificationManager` | `push(msg, level="info", duration_ms=2500, icon=None, title="")`, `active()`, `history()`, `mark_read()` / `mark_all_read()`, `dismiss(nid=None)`, `unread_count`. |
+| `ui.fonts` | `draw_text(cv, text, x, y, col=None, font="sm"\|"md"\|"lg"\|"xl", max_width=0)`, `measure_text(text, font="sm")`, `encode_rle_bitmap(rows, width)`, `register_font(name, height, glyphs, gap=1)`. |
+| `ui.icons` | `draw_icon(cv, name, x, y, col=None, size=16)` — 21 built-in icons (`home`, `wifi`, `ble`, `battery`, `bolt`, `cpu`, `temp`, `settings`, `apps`, `terminal`, `shield`, `bell`, `cloud`, `sd`, `play`, `check`, `warn`, `error`, `chart`, `info`, `lock`). |
 
 ---
 
@@ -68,6 +68,6 @@ Quick-lookup reference for every module shipped in `pylotos-sdk` and exposed by 
 - **`pylotos.events`:** `events.subscribe(topic, fn)`, `events.publish(topic, payload)`, `await events.wait_for(topic, timeout_ms)`, `events.last(topic, default)`.
 - **`pylotos.services`:** `services.discover()`, `await services.start(name)`, `await services.stop(name)`, `services.status(name=None)`.
 - **`pylotos.overlays`:** `load_overlays()`, `validate_overlay(doc)`, `apply_overlay(id, persist=False)`, `remove_overlay(id)`.
-- **`pylotos.policy`:** `evaluate(action, target=None, source="lan") -> (ALLOW | ASK | DENY, reason)`.
+- **`pylotos.policy`:** `evaluate(action, target=None, source="lan", iface=None) -> (ALLOW | ASK | DENY, reason)`, `is_interface_allowed(iface, allowed_ifaces=None) -> bool`.
 - **`pylotos.mqtt_ha` & `pylotos.modbus` & `pylotos.ble_dfu`:** `MqttHaService`, `ModbusTcpClient`, `build_rtu_frame`, `parse_rtu_frame`, `BleDfuSession`.
 - **`pylotos_sim`:** `install_sim(board_id) -> SimEnvironment`, `BOARD_PRESETS` (30 boards), and CLI `pylotos-sim <script.py> --board <board_id> --port 8080`.
