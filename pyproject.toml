@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pylotos-sdk"
-version = "0.1.0"
+version = "2026.12.0.dev0"
 description = "Official PylotOS MicroPython Developer SDK: adaptive 8-display UI/UX & HMI toolkit (pylotos.ui), zero-copy Wireless helpers (pylotos.wireless), IDE type stubs (hal, sys_ota, sys_web, pylotos.*), and 30-board async simulator (pylotos-sim)."
 readme = "README.md"
 license = { text = "MIT" }

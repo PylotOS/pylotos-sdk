@@ -14,5 +14,5 @@
     ["pylotos/wireless.py", "github:PylotOS/pylotos-sdk/src/pylotos/wireless.py"],
     ["pylotos/wired.py", "github:PylotOS/pylotos-sdk/src/pylotos/wired.py"]
   ],
-  "version": "0.1.0"
+  "version": "2026.12.0.dev0"
 }

@@ -2,7 +2,7 @@ name: Deploy SDK Docs (sdk.pylotos.org)
 
 on:
   push:
-    branches: [main]
+    branches: [stable]
     paths:
       - "docs/**"
       - "examples/**"

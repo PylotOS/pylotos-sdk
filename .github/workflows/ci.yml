@@ -2,9 +2,10 @@ name: SDK CI
 
 on:
   push:
-    branches: [main]
+    branches: [devel, beta, stable, main]
   pull_request:
-    branches: [main]
+    branches: [devel, beta, stable, main]
+  workflow_dispatch:
 
 jobs:
   test:
@@ -14,7 +15,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install --upgrade pip ruff pytest
+      - run: python -m pip install --upgrade pip ruff pytest build
       - run: ruff check src tests examples tools
       - run: pytest -v
       - run: python3 tools/build_docs_site.py --out /tmp/sdk_site
+      - run: python -m build --outdir /tmp/sdk_dist
