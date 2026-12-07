@@ -288,6 +288,82 @@ class AsyncSimServer:
                 data = json.loads(body.decode("utf-8") or "{}")
                 ok = self._inject_input(data)
                 await self._send(writer, 200, json.dumps({"ok": ok}).encode("utf-8"), "application/json")
+            elif method == "GET" and path == "/api/icd/hw":
+                import sys
+
+                hal = sys.modules["hal"]
+                snap = {
+                    "board": hal.board_info(),
+                    "memory": hal.mem_info(),
+                    "power": hal.power_status(),
+                    "pm_locks": {"active": 0},
+                    "bus": hal.bus_info(),
+                    "gpio": hal.gpio_snapshot(),
+                    "input_matrix": hal.input_matrix(),
+                    "tasks": hal.tasks_info(),
+                    "radios": {
+                        "net": hal.net.status(),
+                        "ble": hal.ble.status(),
+                        "rf": hal.rf.stats(),
+                        "rf_duty": hal.rf.duty_info(),
+                    },
+                    "wired": {
+                        "interfaces": hal.net.interfaces(),
+                        "active_route": hal.net.active_route(),
+                        "can": hal.can.stats(),
+                        "rs485": hal.rs485.stats(),
+                    },
+                }
+                await self._send(writer, 200, json.dumps(snap).encode("utf-8"), "application/json")
+            elif method == "POST" and path == "/api/icd/gpio":
+                import sys
+
+                hal = sys.modules["hal"]
+                req = json.loads(body.decode("utf-8") or "{}")
+                act = str(req.get("action", "write")).lower()
+                pin = int(req.get("pin", 0))
+                try:
+                    if act == "mode":
+                        res = {"ok": hal.gpio_mode(pin, str(req.get("mode", "in")), str(req.get("pull", "none"))), "pin": pin}
+                    elif act == "write":
+                        lvl = 1 if int(req.get("level", 0)) else 0
+                        res = {"ok": hal.gpio_write(pin, lvl), "pin": pin, "level": lvl}
+                    elif act == "adc":
+                        res = {"ok": True, "pin": pin, "mv": hal.adc_read_mv(pin)}
+                    else:
+                        raise ValueError(f"Unsupported GPIO action: {act}")
+                    await self._send(writer, 200, json.dumps(res).encode("utf-8"), "application/json")
+                except ValueError as exc:
+                    await self._send(writer, 400, json.dumps({"error": str(exc)}).encode("utf-8"), "application/json")
+            elif method == "POST" and path == "/api/icd/i2c":
+                import sys
+
+                hal = sys.modules["hal"]
+                req = json.loads(body.decode("utf-8") or "{}")
+                act = str(req.get("action", "scan")).lower()
+                port = int(req.get("port", 0))
+                if act == "scan":
+                    addrs = hal.i2c_scan(port)
+                    res = {"ok": True, "port": port, "addresses": addrs, "devices": [{"addr": a, "hex": f"0x{a:02X}", "name": ""} for a in addrs]}
+                elif act == "recover":
+                    res = {"ok": hal.i2c_recover(port), "port": port}
+                elif act == "dump":
+                    addr = int(req.get("addr", 0))
+                    reg = int(req.get("reg", 0))
+                    length = max(1, min(256, int(req.get("length", 16))))
+                    raw = hal.i2c_readfrom_mem(port, addr, reg, length)
+                    res = {"ok": True, "port": port, "addr": addr, "reg": reg, "length": len(raw), "bytes": list(raw), "hex": raw.hex()}
+                elif act == "write":
+                    addr = int(req.get("addr", 0))
+                    reg = int(req.get("reg", 0))
+                    data = req.get("data", "")
+                    raw = bytes.fromhex(data.replace(" ", "")) if isinstance(data, str) else bytes(int(x) & 0xFF for x in data)
+                    hal.i2c_writeto_mem(port, addr, reg, raw)
+                    res = {"ok": True, "port": port, "addr": addr, "reg": reg, "written": len(raw)}
+                else:
+                    await self._send(writer, 400, json.dumps({"error": f"Unsupported I2C action: {act}"}).encode("utf-8"), "application/json")
+                    return
+                await self._send(writer, 200, json.dumps(res).encode("utf-8"), "application/json")
             else:
                 await self._send(writer, 404, b'{"error":"not found"}', "application/json")
         finally:

@@ -808,6 +808,113 @@ def _attach_wired_and_periph_hal(
     hal_mod.can_recv_into = _can_recv_into  # type: ignore[attr-defined]
 
 
+def _attach_icd_hal(hal_mod: types.ModuleType, env: SimEnvironment) -> None:
+    chip = str(env.preset.get("chip", "esp32s3"))
+    max_gpio = 22 if chip == "esp32c3" else (31 if chip == "esp32c6" else (40 if chip == "esp32" else 49))
+    sys_pins = {0, 19, 20} if chip == "esp32s3" else {0, 18, 19}
+    exp_pins = {1, 2, 3, 4, 5, 6}
+    pins: dict[int, dict[str, Any]] = {}
+    for p in range(max_gpio):
+        owner = "system" if p in sys_pins else ("expansion" if p in exp_pins else "free")
+        pins[p] = {
+            "pin": p,
+            "level": 1 if (p % 4 == 0) else 0,
+            "out": 1 if (p % 4 == 0) else 0,
+            "dir": "out" if owner == "system" else "in",
+            "owner": owner,
+            "output_capable": True,
+        }
+    i2c_regs: dict[int, bytearray] = {
+        0x34: bytearray([0x4A if i == 0 else (i & 0xFF) for i in range(256)]),
+        0x68: bytearray([0x24 if i == 0 else ((i * 3) & 0xFF) for i in range(256)]),
+    }
+    env.icd_pins = pins  # type: ignore[attr-defined]
+    env.icd_i2c_regs = i2c_regs  # type: ignore[attr-defined]
+
+    def _gpio_snapshot() -> dict[str, Any]:
+        in_m = sum((1 << p) for p, d in pins.items() if d["level"])
+        out_m = sum((1 << p) for p, d in pins.items() if d["out"])
+        oe_m = sum((1 << p) for p, d in pins.items() if d["dir"] == "out")
+        sys_m = sum((1 << p) for p, d in pins.items() if d["owner"] == "system")
+        exp_m = sum((1 << p) for p, d in pins.items() if d["owner"] == "expansion")
+        return {
+            "max_gpio": max_gpio,
+            "in_mask_lo": in_m & 0xFFFFFFFF,
+            "in_mask_hi": in_m >> 32,
+            "out_mask_lo": out_m & 0xFFFFFFFF,
+            "out_mask_hi": out_m >> 32,
+            "oe_mask_lo": oe_m & 0xFFFFFFFF,
+            "oe_mask_hi": oe_m >> 32,
+            "system_mask_lo": sys_m & 0xFFFFFFFF,
+            "system_mask_hi": sys_m >> 32,
+            "exp_mask_lo": exp_m & 0xFFFFFFFF,
+            "exp_mask_hi": exp_m >> 32,
+            "app_mask_lo": 0,
+            "app_mask_hi": 0,
+            "pins": [dict(pins[k]) for k in sorted(pins)],
+        }
+
+    def _gpio_mode(pin: int, mode: str = "in", pull: str = "none") -> bool:
+        _ = pull
+        p = pins.get(int(pin))
+        if p is None:
+            raise ValueError("invalid GPIO number")
+        if p["owner"] == "system":
+            raise ValueError("GPIO is system-reserved by hal_pin_guard")
+        p["dir"] = "out" if mode in ("out", "od", "open_drain") else "in"
+        return True
+
+    def _gpio_write(pin: int, level: int | bool) -> bool:
+        p = pins.get(int(pin))
+        if p is None:
+            raise ValueError("invalid GPIO number")
+        if p["owner"] == "system":
+            raise ValueError("GPIO is system-reserved by hal_pin_guard")
+        lvl = 1 if level else 0
+        p["level"] = lvl
+        p["out"] = lvl
+        return True
+
+    def _adc_read_mv(pin: int) -> int:
+        p = pins.get(int(pin))
+        if p is None:
+            raise ValueError("invalid GPIO number")
+        if p["owner"] == "system":
+            raise ValueError("GPIO is system-reserved by hal_pin_guard")
+        return 3280 if p["level"] else (420 + (int(pin) * 73) % 1800)
+
+    def _i2c_scan(port: int = 0) -> list[int]:
+        _ = port
+        return sorted(i2c_regs.keys())
+
+    def _i2c_read_mem(port: int, addr: int, reg: int, nbytes: int, addrsize: int = 8) -> bytes:
+        _ = (port, addrsize)
+        mem = i2c_regs.setdefault(int(addr), bytearray(256))
+        start = max(0, int(reg)) % 256
+        return bytes(mem[start : start + int(nbytes)])
+
+    def _i2c_write_mem(port: int, addr: int, reg: int, buf: bytes | bytearray, addrsize: int = 8) -> None:
+        _ = (port, addrsize)
+        mem = i2c_regs.setdefault(int(addr), bytearray(256))
+        start = max(0, int(reg)) % 256
+        raw = bytes(buf)
+        mem[start : start + len(raw)] = raw
+
+    hal_mod.gpio_snapshot = _gpio_snapshot  # type: ignore[attr-defined]
+    hal_mod.gpio_mode = _gpio_mode  # type: ignore[attr-defined]
+    hal_mod.gpio_write = _gpio_write  # type: ignore[attr-defined]
+    hal_mod.adc_read_mv = _adc_read_mv  # type: ignore[attr-defined]
+    hal_mod.tasks_info = lambda: [  # type: ignore[attr-defined]
+        {"name": "mp_task", "state": "running", "prio": 1, "stack_hwm_bytes": 6144, "core": 1, "runtime": 1200},
+        {"name": "sys_web", "state": "blocked", "prio": 5, "stack_hwm_bytes": 4096, "core": 0, "runtime": 340},
+        {"name": "wifi", "state": "blocked", "prio": 23, "stack_hwm_bytes": 3584, "core": 0, "runtime": 210},
+    ]
+    hal_mod.i2c_scan = _i2c_scan  # type: ignore[attr-defined]
+    hal_mod.i2c_recover = lambda port=0: True  # type: ignore[attr-defined]
+    hal_mod.i2c_readfrom_mem = _i2c_read_mem  # type: ignore[attr-defined]
+    hal_mod.i2c_writeto_mem = _i2c_write_mem  # type: ignore[attr-defined]
+
+
 def _build_hal_module(env: SimEnvironment) -> types.ModuleType:
     hal_mod = types.ModuleType("hal")
     inp = dict(env.preset["input"])
@@ -819,6 +926,7 @@ def _build_hal_module(env: SimEnvironment) -> types.ModuleType:
     active_route = _attach_net_hal(hal_mod, env.preset, sim_w)
     _attach_wireless_hal(hal_mod, env.preset, sim_w)
     _attach_wired_and_periph_hal(hal_mod, env.preset, sim_w, active_route)
+    _attach_icd_hal(hal_mod, env)
     return hal_mod
 
 
