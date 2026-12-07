@@ -5,7 +5,7 @@ AND serializes cleanly to JSON for the native C `:80`/`:443` Web Dashboard and
 `pylotos.org/apps/` Studio without writing a single line of HTML/CSS/JS.
 """
 
-from pylotos.ui import theme
+from pylotos.ui import css, theme
 from pylotos.ui.state import Binding
 
 
@@ -33,10 +33,11 @@ def _web_children(children):
 
 
 def _stack_h(children, prof, w, gap):
+    vis = [ch for ch in children if not ch._is_hidden()]
     total = 0
-    for i, ch in enumerate(children):
+    for i, ch in enumerate(vis):
         total += ch.measure_h(prof, w)
-        if i + 1 < len(children):
+        if i + 1 < len(vis):
             total += gap
     return total
 
@@ -44,6 +45,9 @@ def _stack_h(children, prof, w, gap):
 def _stack_draw(children, cv, x, y, w, gap, ctx):
     cy = y
     for ch in children:
+        if ch._is_hidden():
+            ch.last_rect = None
+            continue
         ch_h = ch.measure_h(cv.profile, w)
         ch.last_rect = (x, cy, w, ch_h)
         ch.draw(cv, x, cy, w, ch_h, ctx)
@@ -83,9 +87,33 @@ class Component:
     focusable = False
     editable = False
 
-    def __init__(self, id=None):
+    def __init__(self, id=None, cls="", style=None):
         self.id = id
+        self.cls = str(cls or "").strip()
+        self.style = dict(style) if isinstance(style, dict) else {}
+        self._rstyle = {}
+        self._svars = {}
         self.last_rect = None  # (x, y, w, h) updated during render for touch hit-testing
+
+    def _is_hidden(self):
+        return str(self._rstyle.get("display", "")).lower() == "none"
+
+    def _style_text(self, prop, fallback):
+        v = self._rstyle.get(prop)
+        return str(v) if (v is not None and v != "") else fallback
+
+    def _style_color(self, pal, prop, fallback):
+        v = self._rstyle.get(prop)
+        if v is None or v == "":
+            return fallback
+        return css.resolve_color(pal, v, fallback=fallback, vars_dict=self._svars)
+
+    def _with_web_meta(self, d):
+        if self.cls:
+            d["cls"] = self.cls
+        if self.style:
+            d["style"] = self.style
+        return d
 
     def iter_children(self):
         return ()
@@ -106,7 +134,7 @@ class Component:
         return False
 
     def to_web_dict(self):
-        return {"type": self.kind, "id": self.id}
+        return self._with_web_meta({"type": self.kind, "id": self.id})
 
 
 # --- Layout Containers ---
@@ -117,8 +145,8 @@ class Screen(Component):
 
     kind = "screen"
 
-    def __init__(self, title, children=None, id=None, icon=""):
-        super().__init__(id=id)
+    def __init__(self, title, children=None, id=None, icon="", cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.title = str(title or "Screen")
         self.icon = str(icon or "")
         self.children = list(children or [])
@@ -127,12 +155,12 @@ class Screen(Component):
         return self.children
 
     def to_web_dict(self):
-        return {
+        return self._with_web_meta({
             "id": self.id,
             "title": self.title,
             "icon": self.icon,
             "children": _web_children(self.children),
-        }
+        })
 
 
 class Grid(Component):
@@ -140,8 +168,8 @@ class Grid(Component):
 
     kind = "grid"
 
-    def __init__(self, children=None, cols=2, gap=4, id=None):
-        super().__init__(id=id)
+    def __init__(self, children=None, cols=2, gap=4, id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.children = list(children or [])
         self.cols = max(1, int(cols or 2))
         self.gap = max(1, int(gap))
@@ -149,38 +177,54 @@ class Grid(Component):
     def iter_children(self):
         return self.children
 
-    def _eff_cols(self, prof, w):
-        if not self.children:
+    def _visible_children(self):
+        return [ch for ch in self.children if not ch._is_hidden()]
+
+    def _eff_cols(self, prof, w, vis_count=None):
+        n = len(self._visible_children()) if vis_count is None else vis_count
+        if n <= 0:
             return 1
         max_c = 1 if w < 150 else prof.max_grid_cols
-        return max(1, min(self.cols, max_c, len(self.children)))
+        raw_cols = self._rstyle.get("cols")
+        want = int(raw_cols) if (isinstance(raw_cols, int) and raw_cols >= 1) else self.cols
+        if self.kind == "row" and str(self._rstyle.get("direction", "")).lower() == "column":
+            return 1
+        return max(1, min(want, max_c, n))
 
     def measure_h(self, prof, w):
-        if not self.children:
+        if self._is_hidden():
             return 0
-        c = self._eff_cols(prof, w)
-        gap = 1 if prof.mono else self.gap
+        vis = self._visible_children()
+        if not vis:
+            return 0
+        c = self._eff_cols(prof, w, len(vis))
+        raw_gap = self._rstyle.get("gap")
+        gap = 1 if prof.mono else (int(raw_gap) if isinstance(raw_gap, int) and raw_gap >= 0 else self.gap)
         col_w = max(24, (w - gap * (c - 1)) // c)
         total = 0
         i = 0
-        while i < len(self.children):
-            row_items = self.children[i : i + c]
+        while i < len(vis):
+            row_items = vis[i : i + c]
             rh = max(it.measure_h(prof, col_w) for it in row_items)
-            total += rh + (gap if i + c < len(self.children) else 0)
+            total += rh + (gap if i + c < len(vis) else 0)
             i += c
         return total
 
     def draw(self, cv, x, y, w, h, ctx):
-        if not self.children:
+        if self._is_hidden():
+            return
+        vis = self._visible_children()
+        if not vis:
             return
         prof = cv.profile
-        c = self._eff_cols(prof, w)
-        gap = 1 if prof.mono else self.gap
+        c = self._eff_cols(prof, w, len(vis))
+        raw_gap = self._rstyle.get("gap")
+        gap = 1 if prof.mono else (int(raw_gap) if isinstance(raw_gap, int) and raw_gap >= 0 else self.gap)
         col_w = max(24, (w - gap * (c - 1)) // c)
         cy = y
         i = 0
-        while i < len(self.children):
-            row_items = self.children[i : i + c]
+        while i < len(vis):
+            row_items = vis[i : i + c]
             rh = max(it.measure_h(prof, col_w) for it in row_items)
             for j, it in enumerate(row_items):
                 ix = x + j * (col_w + gap)
@@ -190,12 +234,12 @@ class Grid(Component):
             i += c
 
     def to_web_dict(self):
-        return {
+        return self._with_web_meta({
             "type": "grid",
             "id": self.id,
             "cols": self.cols,
             "children": _web_children(self.children),
-        }
+        })
 
 
 class Row(Grid):
@@ -203,12 +247,12 @@ class Row(Grid):
 
     kind = "row"
 
-    def __init__(self, children=None, gap=4, id=None):
+    def __init__(self, children=None, gap=4, id=None, cls="", style=None):
         items = list(children or [])
-        super().__init__(children=items, cols=max(1, len(items)), gap=gap, id=id)
+        super().__init__(children=items, cols=max(1, len(items)), gap=gap, id=id, cls=cls, style=style)
 
     def to_web_dict(self):
-        return {"type": "row", "id": self.id, "children": _web_children(self.children)}
+        return self._with_web_meta({"type": "row", "id": self.id, "children": _web_children(self.children)})
 
 
 class Col(Component):
@@ -216,22 +260,32 @@ class Col(Component):
 
     kind = "col"
 
-    def __init__(self, children=None, gap=3, id=None):
-        super().__init__(id=id)
+    def __init__(self, children=None, gap=3, id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.children = list(children or [])
         self.gap = max(1, int(gap))
 
     def iter_children(self):
         return self.children
 
+    def _eff_gap(self, prof):
+        if prof.mono:
+            return 1
+        rg = self._rstyle.get("gap")
+        return int(rg) if isinstance(rg, int) and rg >= 0 else self.gap
+
     def measure_h(self, prof, w):
-        return _stack_h(self.children, prof, w, 1 if prof.mono else self.gap)
+        if self._is_hidden():
+            return 0
+        return _stack_h(self.children, prof, w, self._eff_gap(prof))
 
     def draw(self, cv, x, y, w, h, ctx):
-        _stack_draw(self.children, cv, x, y, w, 1 if cv.profile.mono else self.gap, ctx)
+        if self._is_hidden():
+            return
+        _stack_draw(self.children, cv, x, y, w, self._eff_gap(cv.profile), ctx)
 
     def to_web_dict(self):
-        return {"type": "col", "id": self.id, "children": _web_children(self.children)}
+        return self._with_web_meta({"type": "col", "id": self.id, "children": _web_children(self.children)})
 
 
 class Card(Component):
@@ -239,8 +293,8 @@ class Card(Component):
 
     kind = "card"
 
-    def __init__(self, title="", children=None, accent=None, id=None):
-        super().__init__(id=id)
+    def __init__(self, title="", children=None, accent=None, id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.title = str(title or "")
         self.children = list(children or [])
         self.accent = accent
@@ -249,31 +303,48 @@ class Card(Component):
         return self.children
 
     def measure_h(self, prof, w):
-        pad = 2 if prof.mono else 4
+        if self._is_hidden():
+            return 0
+        rp = self._rstyle.get("padding")
+        pad = 2 if prof.mono else (max(1, int(rp)) if isinstance(rp, int) and rp >= 0 else 4)
         inner_w = max(16, w - pad * 2)
-        return pad * 2 + (11 if self.title else 0) + _stack_h(self.children, prof, inner_w, 1 if prof.mono else 3)
+        ttl = self._style_text("title", self.title)
+        rg = self._rstyle.get("gap")
+        gap = 1 if prof.mono else (int(rg) if isinstance(rg, int) and rg >= 0 else 3)
+        return pad * 2 + (11 if ttl else 0) + _stack_h(self.children, prof, inner_w, gap)
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
-        pad = 2 if pal["mono"] else 4
-        cv.rrect(x, y, w, h, 2, pal["surface"], fill=True)
-        cv.rrect(x, y, w, h, 2, pal["border"], fill=False)
-        if self.accent and not pal["mono"]:
-            cv.hline(x + 1, y, w - 2, theme.resolve_accent(pal, self.accent))
+        rp = self._rstyle.get("padding")
+        pad = 2 if pal["mono"] else (max(1, int(rp)) if isinstance(rp, int) and rp >= 0 else 4)
+        bg = self._style_color(pal, "background", pal["surface"])
+        bdr = self._style_color(pal, "border_color", pal["border"])
+        rad = self._rstyle.get("border_radius")
+        r = max(0, int(rad)) if isinstance(rad, int) else 2
+        cv.rrect(x, y, w, h, r, bg, fill=True)
+        cv.rrect(x, y, w, h, r, bdr, fill=False)
+        eff_acc = self._rstyle.get("accent") or self.accent
+        if eff_acc and not pal["mono"]:
+            cv.hline(x + 1, y, w - 2, css.resolve_color(pal, eff_acc, pal["cyan"], self._svars))
         cy = y + pad
-        if self.title:
-            cv.text(self.title, x + pad, cy, pal["muted"], max_chars=max(4, (w - pad * 2) // 8))
+        ttl = self._style_text("title", self.title)
+        if ttl:
+            cv.text(ttl, x + pad, cy, self._style_color(pal, "color", pal["muted"]), max_chars=max(4, (w - pad * 2) // 8))
             cy += 11
-        _stack_draw(self.children, cv, x + pad, cy, max(16, w - pad * 2), 1 if pal["mono"] else 3, ctx)
+        rg = self._rstyle.get("gap")
+        gap = 1 if pal["mono"] else (int(rg) if isinstance(rg, int) and rg >= 0 else 3)
+        _stack_draw(self.children, cv, x + pad, cy, max(16, w - pad * 2), gap, ctx)
 
     def to_web_dict(self):
-        return {
+        return self._with_web_meta({
             "type": "card",
             "id": self.id,
             "title": self.title,
             "accent": self.accent or "",
             "children": _web_children(self.children),
-        }
+        })
 
 
 class Divider(Component):
@@ -281,25 +352,31 @@ class Divider(Component):
 
     kind = "divider"
 
-    def __init__(self, label="", id=None):
-        super().__init__(id=id)
+    def __init__(self, label="", id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.label = str(label or "")
 
     def measure_h(self, prof, w):
-        return 10 if self.label else 5
+        if self._is_hidden():
+            return 0
+        lbl = self._style_text("label", self.label)
+        return 10 if lbl else 5
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
-        if self.label:
-            cv.text(self.label, x, y + 1, pal["muted"], max_chars=max(3, w // 8))
-            lx = x + min(w, len(self.label) * 8 + 4)
+        lbl = self._style_text("label", self.label)
+        if lbl:
+            cv.text(lbl, x, y + 1, self._style_color(pal, "color", pal["muted"]), max_chars=max(3, w // 8))
+            lx = x + min(w, len(lbl) * 8 + 4)
             if lx < x + w - 4:
-                cv.hline(lx, y + 5, x + w - lx, pal["border"])
+                cv.hline(lx, y + 5, x + w - lx, self._style_color(pal, "border_color", pal["border"]))
         else:
-            cv.hline(x, y + 2, w, pal["border"])
+            cv.hline(x, y + 2, w, self._style_color(pal, "border_color", pal["border"]))
 
     def to_web_dict(self):
-        return {"type": "divider", "id": self.id, "label": self.label}
+        return self._with_web_meta({"type": "divider", "id": self.id, "label": self.label})
 
 
 # --- Dashboard Data Visualizations ---
@@ -310,8 +387,8 @@ class Metric(Component):
 
     kind = "metric"
 
-    def __init__(self, label, value, unit="", trend="", accent="cyan", id=None):
-        super().__init__(id=id)
+    def __init__(self, label, value, unit="", trend="", accent="cyan", id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.label = str(label)
         self._value = value
         self.unit = str(unit or "")
@@ -319,6 +396,8 @@ class Metric(Component):
         self.accent = accent
 
     def measure_h(self, prof, w):
+        if self._is_hidden():
+            return 0
         if prof.kind == "micro_mono":
             return 22
         if prof.mono:
@@ -326,26 +405,34 @@ class Metric(Component):
         return 42 if (prof.allow_scaled_text and w >= 88) else 30
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
-        ac = theme.resolve_accent(pal, self.accent)
+        ac = css.resolve_color(pal, self._rstyle.get("accent") or self.accent, pal["cyan"], self._svars)
         val_s = _fmt_num(_val(self._value, "--"))
-        cv.rrect(x, y, w, h, 2, pal["surface"], fill=True)
-        cv.rrect(x, y, w, h, 2, pal["border"], fill=False)
+        bg = self._style_color(pal, "background", pal["surface"])
+        bdr = self._style_color(pal, "border_color", pal["border"])
+        rad = self._rstyle.get("border_radius")
+        r = max(0, int(rad)) if isinstance(rad, int) else 2
+        cv.rrect(x, y, w, h, r, bg, fill=True)
+        cv.rrect(x, y, w, h, r, bdr, fill=False)
         if not pal["mono"]:
             cv.fill_rect(x + 1, y + 1, w - 2, 2, ac)
         pad = 2 if pal["mono"] else 5
         max_c = max(3, (w - pad * 2) // 8)
-        cv.text(self.label, x + pad, y + (2 if pal["mono"] else 5), pal["muted"], max_chars=max_c)
+        lbl = self._style_text("label", self.label)
+        cv.text(lbl, x + pad, y + (2 if pal["mono"] else 5), pal["muted"], max_chars=max_c)
+        val_col = self._style_color(pal, "color", pal["white"])
         if cv.profile.allow_scaled_text and w >= 88 and len(val_s) * 16 + len(self.unit) * 8 + pad * 2 <= w:
-            cv.text_scaled(val_s, x + pad, y + 17, pal["white"], scale=2)
+            cv.text_scaled(val_s, x + pad, y + 17, val_col, scale=2)
             if self.unit:
                 cv.text(self.unit, x + pad + len(val_s) * 16 + 2, y + 23, ac)
         else:
             comb = (val_s + " " + self.unit).strip() if self.unit else val_s
-            cv.text(comb, x + pad, y + (12 if pal["mono"] else 16), pal["white"], max_chars=max_c)
+            cv.text(comb, x + pad, y + (12 if pal["mono"] else 16), val_col, max_chars=max_c)
 
     def to_web_dict(self):
-        return {
+        return self._with_web_meta({
             "type": "metric",
             "id": self.id,
             "label": self.label,
@@ -353,7 +440,7 @@ class Metric(Component):
             "unit": self.unit,
             "trend": str(_val(self._trend, "")),
             "accent": self.accent,
-        }
+        })
 
 
 class Gauge(Component):
@@ -361,8 +448,8 @@ class Gauge(Component):
 
     kind = "gauge"
 
-    def __init__(self, label, value, min=0, max=100, unit="%", accent="gold", id=None):
-        super().__init__(id=id)
+    def __init__(self, label, value, min=0, max=100, unit="%", accent="gold", id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.label = str(label)
         self._value = value
         self.min = min
@@ -376,31 +463,39 @@ class Gauge(Component):
         return max(0, min(100, int(((v - self.min) / span) * 100)))
 
     def measure_h(self, prof, w):
+        if self._is_hidden():
+            return 0
         if prof.mono:
             return 24
         return 46 if w >= 92 else 34
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
-        ac = theme.resolve_accent(pal, self.accent)
+        ac = css.resolve_color(pal, self._rstyle.get("accent") or self.accent, pal["gold"], self._svars)
         pct = self._pct()
         val_s = _fmt_num(_val(self._value, 0)) + self.unit
-        cv.rrect(x, y, w, h, 2, pal["surface"], fill=True)
-        cv.rrect(x, y, w, h, 2, pal["border"], fill=False)
+        bg = self._style_color(pal, "background", pal["surface"])
+        bdr = self._style_color(pal, "border_color", pal["border"])
+        cv.rrect(x, y, w, h, 2, bg, fill=True)
+        cv.rrect(x, y, w, h, 2, bdr, fill=False)
         pad = 2 if pal["mono"] else 4
-        cv.text(self.label, x + pad, y + 3, pal["muted"], max_chars=max(3, (w - pad * 2) // 8))
+        lbl = self._style_text("label", self.label)
+        val_col = self._style_color(pal, "color", pal["white"])
+        cv.text(lbl, x + pad, y + 3, pal["muted"], max_chars=max(3, (w - pad * 2) // 8))
         if pal["mono"] or h < 42:
             cv.progress_bar(x + pad, y + 13, w - pad * 2, 7, pct, fg=ac)
             if h >= 30:
-                cv.text(val_s, x + pad, y + 22, pal["white"], max_chars=max(3, (w - pad * 2) // 8))
+                cv.text(val_s, x + pad, y + 22, val_col, max_chars=max(3, (w - pad * 2) // 8))
         else:
             r = min(22, (w - 14) // 2, h - 18)
             cv.gauge_arc(x + w // 2, y + h - 12, r, pct, fg=ac)
             vx = x + max(pad, (w - len(val_s) * 8) // 2)
-            cv.text(val_s, vx, y + h - 11, pal["white"], max_chars=max(3, (w - pad * 2) // 8))
+            cv.text(val_s, vx, y + h - 11, val_col, max_chars=max(3, (w - pad * 2) // 8))
 
     def to_web_dict(self):
-        return {
+        return self._with_web_meta({
             "type": "gauge",
             "id": self.id,
             "label": self.label,
@@ -409,7 +504,7 @@ class Gauge(Component):
             "max": self.max,
             "unit": self.unit,
             "accent": self.accent,
-        }
+        })
 
 
 class ProgressBar(Component):
@@ -417,34 +512,40 @@ class ProgressBar(Component):
 
     kind = "progress"
 
-    def __init__(self, label, value, max=100, accent="cyan", id=None):
-        super().__init__(id=id)
+    def __init__(self, label, value, max=100, accent="cyan", id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.label = str(label)
         self._value = value
         self.max = max
         self.accent = accent
 
     def measure_h(self, prof, w):
+        if self._is_hidden():
+            return 0
         return 20 if prof.mono else 24
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
         v = float(_val(self._value, 0))
         pct = max(0, min(100, int((v * 100) / (float(self.max) or 1.0))))
         pct_s = "{}%".format(pct)
-        cv.text(self.label, x, y + 1, pal["text"], max_chars=max(3, (w - len(pct_s) * 8 - 4) // 8))
+        lbl = self._style_text("label", self.label)
+        fg = css.resolve_color(pal, self._rstyle.get("accent") or self.accent, pal["cyan"], self._svars)
+        cv.text(lbl, x, y + 1, self._style_color(pal, "color", pal["text"]), max_chars=max(3, (w - len(pct_s) * 8 - 4) // 8))
         cv.text(pct_s, x + max(0, w - len(pct_s) * 8), y + 1, pal["muted"])
-        cv.progress_bar(x, y + 11, w, 8 if pal["mono"] else 10, pct, fg=theme.resolve_accent(pal, self.accent))
+        cv.progress_bar(x, y + 11, w, 8 if pal["mono"] else 10, pct, fg=fg)
 
     def to_web_dict(self):
-        return {
+        return self._with_web_meta({
             "type": "progress",
             "id": self.id,
             "label": self.label,
             "value": _val(self._value, 0),
             "max": self.max,
             "accent": self.accent,
-        }
+        })
 
 
 class Sparkline(Component):
@@ -452,35 +553,40 @@ class Sparkline(Component):
 
     kind = "sparkline"
 
-    def __init__(self, label, data, unit="", accent="cyan", id=None):
-        super().__init__(id=id)
+    def __init__(self, label, data, unit="", accent="cyan", id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.label = str(label)
         self._data = data
         self.unit = str(unit or "")
         self.accent = accent
 
     def measure_h(self, prof, w):
+        if self._is_hidden():
+            return 0
         return 26 if prof.mono else 38
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
-        ac = theme.resolve_accent(pal, self.accent)
+        ac = css.resolve_color(pal, self._rstyle.get("accent") or self.accent, pal["cyan"], self._svars)
         pts = _val(self._data, []) or []
         last_s = (_fmt_num(pts[-1]) + self.unit) if pts else "--"
-        cv.text(self.label, x, y + 1, pal["muted"], max_chars=max(3, (w - len(last_s) * 8 - 4) // 8))
+        lbl = self._style_text("label", self.label)
+        cv.text(lbl, x, y + 1, self._style_color(pal, "color", pal["muted"]), max_chars=max(3, (w - len(last_s) * 8 - 4) // 8))
         cv.text(last_s, x + max(0, w - len(last_s) * 8), y + 1, ac)
         cv.sparkline(x, y + 11, w, max(12, h - 12), pts, col=ac)
 
     def to_web_dict(self):
         pts = _val(self._data, []) or []
-        return {
+        return self._with_web_meta({
             "type": "sparkline",
             "id": self.id,
             "label": self.label,
             "data": list(pts),
             "unit": self.unit,
             "accent": self.accent,
-        }
+        })
 
 
 class StatusBadge(Component):
@@ -488,31 +594,37 @@ class StatusBadge(Component):
 
     kind = "badge"
 
-    def __init__(self, label, text, tone="info", id=None):
-        super().__init__(id=id)
+    def __init__(self, label, text, tone="info", id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.label = str(label)
         self._text = text
         self._tone = tone
 
     def measure_h(self, prof, w):
+        if self._is_hidden():
+            return 0
         return 14 if prof.mono else 18
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
         txt = str(_val(self._text, ""))
         tn = str(_val(self._tone, "info"))
         bw = len(txt) * 8 + 8
-        cv.text(self.label, x, y + 3, pal["muted"], max_chars=max(3, (w - bw - 4) // 8))
-        cv.badge(txt, x + max(0, w - bw), y + 1, fg=theme.resolve_accent(pal, tn))
+        lbl = self._style_text("label", self.label)
+        cv.text(lbl, x, y + 3, self._style_color(pal, "color", pal["muted"]), max_chars=max(3, (w - bw - 4) // 8))
+        fg = css.resolve_color(pal, self._rstyle.get("accent") or tn, pal["info"], self._svars)
+        cv.badge(txt, x + max(0, w - bw), y + 1, fg=fg)
 
     def to_web_dict(self):
-        return {
+        return self._with_web_meta({
             "type": "badge",
             "id": self.id,
             "label": self.label,
             "text": str(_val(self._text, "")),
             "tone": str(_val(self._tone, "info")),
-        }
+        })
 
 
 class KeyValue(Component):
@@ -520,24 +632,30 @@ class KeyValue(Component):
 
     kind = "kv"
 
-    def __init__(self, label, value, accent="white", id=None):
-        super().__init__(id=id)
+    def __init__(self, label, value, accent="white", id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.label = str(label)
         self._value = value
         self.accent = accent
 
     def measure_h(self, prof, w):
+        if self._is_hidden():
+            return 0
         return 12 if prof.mono else 16
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
         v = str(_val(self._value, ""))
         vx = x + max(0, w - len(v) * 8)
-        cv.text(self.label, x, y + 2, pal["muted"], max_chars=max(3, (vx - x - 4) // 8))
-        cv.text(v, vx, y + 2, theme.resolve_accent(pal, self.accent), max_chars=max(3, w // 8))
+        lbl = self._style_text("label", self.label)
+        cv.text(lbl, x, y + 2, pal["muted"], max_chars=max(3, (vx - x - 4) // 8))
+        val_col = self._style_color(pal, "color", css.resolve_color(pal, self._rstyle.get("accent") or self.accent, pal["white"], self._svars))
+        cv.text(v, vx, y + 2, val_col, max_chars=max(3, w // 8))
 
     def to_web_dict(self):
-        return {"type": "kv", "id": self.id, "label": self.label, "value": str(_val(self._value, ""))}
+        return self._with_web_meta({"type": "kv", "id": self.id, "label": self.label, "value": str(_val(self._value, ""))})
 
 
 # --- Interactive 6-Input Controls ---
@@ -549,14 +667,16 @@ class Button(Component):
     kind = "button"
     focusable = True
 
-    def __init__(self, label, on_click=None, variant="primary", shortcut=None, id=None):
-        super().__init__(id=id)
+    def __init__(self, label, on_click=None, variant="primary", shortcut=None, id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.label = str(label)
         self.on_click = on_click
         self.variant = str(variant or "primary")
         self.shortcut = str(shortcut).lower() if shortcut else None
 
     def measure_h(self, prof, w):
+        if self._is_hidden():
+            return 0
         return 14 if prof.mono else (20 if (prof.is_round and prof.height <= 240) else 22)
 
     def _trigger(self, app):
@@ -581,6 +701,8 @@ class Button(Component):
         return self._trigger(app)
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
         foc = ctx.is_focused(self)
         if pal["mono"]:
@@ -591,13 +713,18 @@ class Button(Component):
                 cv.rect(x, y, w, h, theme.WHITE)
                 fg = theme.WHITE
         else:
-            bg = pal["cyan"] if self.variant == "primary" else (pal["red"] if self.variant == "danger" else pal["surface"])
-            fg = pal["bg"] if self.variant == "primary" else pal["white"]
-            cv.rrect(x, y, w, h, 3, bg, fill=True)
-            cv.rrect(x, y, w, h, 3, pal["focus"] if foc else pal["border"], fill=False)
+            default_bg = pal["cyan"] if self.variant == "primary" else (pal["red"] if self.variant == "danger" else pal["surface"])
+            default_fg = pal["bg"] if self.variant == "primary" else pal["white"]
+            bg = self._style_color(pal, "background", default_bg)
+            fg = self._style_color(pal, "color", default_fg)
+            bdr = pal["focus"] if foc else self._style_color(pal, "border_color", pal["border"])
+            rad = self._rstyle.get("border_radius")
+            r = max(0, int(rad)) if isinstance(rad, int) else 3
+            cv.rrect(x, y, w, h, r, bg, fill=True)
+            cv.rrect(x, y, w, h, r, bdr, fill=False)
             if foc:
                 cv.rect(x + 1, y + 1, w - 2, h - 2, pal["focus"])
-        lbl = self.label
+        lbl = self._style_text("label", self.label)
         max_c = max(3, (w - 2) // 8)
         if len(lbl) > max_c:
             lbl = lbl[: max(1, max_c - 1)] + "~"
@@ -605,7 +732,7 @@ class Button(Component):
         cv.text(lbl, tx, y + max(2, (h - 8) // 2), fg)
 
     def to_web_dict(self):
-        return {"type": "button", "id": self.id, "label": self.label, "variant": self.variant}
+        return self._with_web_meta({"type": "button", "id": self.id, "label": self.label, "variant": self.variant})
 
 
 class _Control(Component):
@@ -613,8 +740,8 @@ class _Control(Component):
 
     focusable = True
 
-    def __init__(self, label, value, on_change=None, id=None):
-        super().__init__(id=id)
+    def __init__(self, label, value, on_change=None, id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self.label = str(label)
         self._value = value
         self.on_change = on_change
@@ -636,13 +763,17 @@ class _Control(Component):
             cv.fill_rect(x, y, w, h, pal["selected"])
             if not pal["mono"]:
                 cv.fill_rect(x, y, 3, h, pal["edit"] if ed else pal["focus"])
+        elif self._rstyle.get("background") and not pal["mono"]:
+            cv.fill_rect(x, y, w, h, self._style_color(pal, "background", pal["surface"]))
         ty = (y + 2) if top else (y + max(2, (h - 8) // 2))
         vw = len(val_s) * 8
+        lbl = self._style_text("label", self.label)
+        lbl_col = pal["selected_fg"] if foc else self._style_color(pal, "color", pal["text"])
         cv.text(
-            self.label,
+            lbl,
             x + 5,
             ty,
-            pal["selected_fg"] if foc else pal["text"],
+            lbl_col,
             max_chars=max(3, (w - vw - 10) // 8),
         )
         cv.text(
@@ -659,14 +790,19 @@ class Switch(_Control):
 
     kind = "switch"
 
-    def __init__(self, label, value=False, on_change=None, id=None):
-        super().__init__(label, value, on_change=on_change, id=id)
+    def __init__(self, label, value=False, on_change=None, id=None, cls="", style=None):
+        super().__init__(label, value, on_change=on_change, id=id, cls=cls, style=style)
 
     def get(self):
         return bool(_val(self._value, False))
 
     def set(self, val, app):
         return self._commit(bool(val), app)
+
+    def measure_h(self, prof, w):
+        if self._is_hidden():
+            return 0
+        return super().measure_h(prof, w)
 
     def handle_input(self, action, payload, app):
         if action == "activate":
@@ -686,12 +822,14 @@ class Switch(_Control):
         return self.set(bool(evt.get("value", not self.get())), app)
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
         on = self.get()
         self._draw_row(cv, x, y, w, h, ctx, "[ON]" if on else "[--]", pal["ok"] if on else pal["muted"])
 
     def to_web_dict(self):
-        return {"type": "switch", "id": self.id, "label": self.label, "value": self.get()}
+        return self._with_web_meta({"type": "switch", "id": self.id, "label": self.label, "value": self.get()})
 
 
 class Slider(_Control):
@@ -700,8 +838,8 @@ class Slider(_Control):
     kind = "slider"
     editable = True
 
-    def __init__(self, label, value=0, min=0, max=100, step=1, unit="", on_change=None, id=None):
-        super().__init__(label, value, on_change=on_change, id=id)
+    def __init__(self, label, value=0, min=0, max=100, step=1, unit="", on_change=None, id=None, cls="", style=None):
+        super().__init__(label, value, on_change=on_change, id=id, cls=cls, style=style)
         self.min = min
         self.max = max
         self.step = step if step else 1
@@ -728,6 +866,8 @@ class Slider(_Control):
         return self.set(nv, app)
 
     def measure_h(self, prof, w):
+        if self._is_hidden():
+            return 0
         return 22 if prof.mono else (26 if (prof.is_round and prof.height <= 240) else 28)
 
     def handle_input(self, action, payload, app):
@@ -756,6 +896,8 @@ class Slider(_Control):
             return False
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
         ed = ctx.is_editing(self)
         v = self.get()
@@ -763,14 +905,14 @@ class Slider(_Control):
         foc = self._draw_row(cv, x, y, w, h, ctx, vs, pal["gold_hi"], ed=ed, top=True)
         span = float(self.max - self.min) or 1.0
         pct = max(0, min(100, int(((float(v) - self.min) / span) * 100)))
-        bar_fg = theme.BLACK if (foc and pal["mono"]) else (pal["edit"] if ed else pal["accent"])
+        bar_fg = theme.BLACK if (foc and pal["mono"]) else (pal["edit"] if ed else css.resolve_color(pal, self._rstyle.get("accent"), pal["accent"], self._svars))
         bar_bg = theme.WHITE if (foc and pal["mono"]) else pal["bg"]
         bar_y = y + (12 if h <= 26 else 13)
         bar_h = 7 if pal["mono"] else (9 if h <= 26 else 10)
         cv.progress_bar(x + 5, bar_y, max(12, w - 10), bar_h, pct, fg=bar_fg, bg=bar_bg)
 
     def to_web_dict(self):
-        return {
+        return self._with_web_meta({
             "type": self.kind,
             "id": self.id,
             "label": self.label,
@@ -779,7 +921,7 @@ class Slider(_Control):
             "max": self.max,
             "step": self.step,
             "unit": self.unit,
-        }
+        })
 
 
 class NumberField(Slider):
@@ -794,13 +936,15 @@ class Select(_Control):
     kind = "select"
     editable = True
 
-    def __init__(self, label, value=None, options=None, on_change=None, id=None):
+    def __init__(self, label, value=None, options=None, on_change=None, id=None, cls="", style=None):
         self.options = list(options or [])
         super().__init__(
             label,
             value if value is not None else (self.options[0] if self.options else ""),
             on_change=on_change,
             id=id,
+            cls=cls,
+            style=style,
         )
 
     def get(self):
@@ -816,6 +960,11 @@ class Select(_Control):
                     val = opt
                     break
         return self._commit(val, app)
+
+    def measure_h(self, prof, w):
+        if self._is_hidden():
+            return 0
+        return super().measure_h(prof, w)
 
     def cycle(self, delta, app):
         if not self.options:
@@ -840,6 +989,8 @@ class Select(_Control):
         return self.set(evt.get("value", self.get()), app)
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
         ed = ctx.is_editing(self)
         cur = self.get()
@@ -851,18 +1002,18 @@ class Select(_Control):
             h,
             ctx,
             "<{}>".format(cur) if ed else str(cur),
-            pal["edit"] if ed else pal["accent"],
+            pal["edit"] if ed else css.resolve_color(pal, self._rstyle.get("accent"), pal["accent"], self._svars),
             ed=ed,
         )
 
     def to_web_dict(self):
-        return {
+        return self._with_web_meta({
             "type": "select",
             "id": self.id,
             "label": self.label,
             "value": self.get(),
             "options": list(self.options),
-        }
+        })
 
 
 class TextField(_Control):
@@ -870,8 +1021,8 @@ class TextField(_Control):
 
     kind = "text"
 
-    def __init__(self, label, value="", password=False, placeholder="", on_change=None, id=None):
-        super().__init__(label, value, on_change=on_change, id=id)
+    def __init__(self, label, value="", password=False, placeholder="", on_change=None, id=None, cls="", style=None):
+        super().__init__(label, value, on_change=on_change, id=id, cls=cls, style=style)
         self.password = bool(password)
         self.placeholder = str(placeholder or "")
 
@@ -880,6 +1031,11 @@ class TextField(_Control):
 
     def set(self, val, app):
         return self._commit(str(val or ""), app)
+
+    def measure_h(self, prof, w):
+        if self._is_hidden():
+            return 0
+        return super().measure_h(prof, w)
 
     def handle_input(self, action, payload, app):
         if action == "activate":
@@ -897,22 +1053,24 @@ class TextField(_Control):
         return self.set(evt.get("value", ""), app)
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         raw = self.get()
         shown = ("*" * len(raw)) if (self.password and raw) else (raw or self.placeholder or "...")
         max_v = max(4, (w // 2) // 8)
         if len(shown) > max_v:
             shown = shown[: max(1, max_v - 1)] + "~"
-        self._draw_row(cv, x, y, w, h, ctx, shown, cv.palette["accent"])
+        self._draw_row(cv, x, y, w, h, ctx, shown, css.resolve_color(cv.palette, self._rstyle.get("accent"), cv.palette["accent"], self._svars))
 
     def to_web_dict(self):
-        return {
+        return self._with_web_meta({
             "type": "text",
             "id": self.id,
             "label": self.label,
             "value": "" if self.password else self.get(),
             "password": self.password,
             "placeholder": self.placeholder,
-        }
+        })
 
 
 class ListView(Component):
@@ -922,8 +1080,8 @@ class ListView(Component):
     focusable = True
     editable = True
 
-    def __init__(self, items=None, on_select=None, id=None):
-        super().__init__(id=id)
+    def __init__(self, items=None, on_select=None, id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self._items = items or []
         self.on_select = on_select
         self.selected = 0
@@ -941,6 +1099,8 @@ class ListView(Component):
         return out
 
     def measure_h(self, prof, w):
+        if self._is_hidden():
+            return 0
         n = max(1, min(6, len(self._norm_items())))
         return n * max(12, prof.row_h - 2)
 
@@ -988,6 +1148,8 @@ class ListView(Component):
         return False
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         pal = cv.palette
         items = self._norm_items()
         if not items:
@@ -999,17 +1161,17 @@ class ListView(Component):
             sel = foc and i == self.selected
             if sel:
                 cv.fill_rect(x, ry, w, row_h - 1, pal["selected"])
-            fg = pal["selected_fg"] if sel else pal["text"]
+            fg = pal["selected_fg"] if sel else self._style_color(pal, "color", pal["text"])
             cv.text(lbl, x + 4, ry + 2, fg, max_chars=max(3, (w - len(val) * 8 - 10) // 8))
             if val:
                 cv.text(val, x + max(2, w - len(val) * 8 - 4), ry + 2, pal["accent"])
 
     def to_web_dict(self):
-        return {
+        return self._with_web_meta({
             "type": "list",
             "id": self.id,
             "items": [{"label": lbl, "value": val} for lbl, val in self._norm_items()],
-        }
+        })
 
 
 class CanvasBox(Component):
@@ -1017,18 +1179,25 @@ class CanvasBox(Component):
 
     kind = "canvas"
 
-    def __init__(self, height=48, draw=None, label="", id=None):
-        super().__init__(id=id)
+    def __init__(self, height=48, draw=None, label="", id=None, cls="", style=None):
+        super().__init__(id=id, cls=cls, style=style)
         self._height = max(16, int(height))
         self._draw_fn = draw
         self.label = str(label or "Custom Canvas")
 
     def measure_h(self, prof, w):
-        return min(self._height, max(18, prof.height - 24)) if prof.present else self._height
+        if self._is_hidden():
+            return 0
+        rh = self._rstyle.get("height")
+        target_h = max(16, int(rh)) if isinstance(rh, int) else self._height
+        return min(target_h, max(18, prof.height - 24)) if prof.present else target_h
 
     def draw(self, cv, x, y, w, h, ctx):
+        if self._is_hidden():
+            return
         if callable(self._draw_fn):
             self._draw_fn(cv, x, y, w, h)
 
     def to_web_dict(self):
-        return {"type": "kv", "id": self.id, "label": self.label, "value": "[On-Device Canvas]"}
+        lbl = self._style_text("label", self.label)
+        return self._with_web_meta({"type": "kv", "id": self.id, "label": lbl, "value": "[On-Device Canvas]"})

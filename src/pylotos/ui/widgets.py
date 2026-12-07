@@ -23,7 +23,7 @@ def _prof(cv):
 def draw_status_bar(cv, title="PylotOS", icon="", badge_count=0):
     """Draw the top status bar respecting round-display chord margins and 1-bit OLED contrast."""
     prof = _prof(cv)
-    pal = prof.palette
+    pal = getattr(cv, "palette", prof.palette)
     if not prof.show_status_bar:
         return 0
     bar_h = prof.status_h
@@ -83,7 +83,7 @@ def draw_status_bar(cv, title="PylotOS", icon="", badge_count=0):
 def draw_footer(cv, hint):
     """Draw the bottom key-hint bar when screen height permits (`>= 128`)."""
     prof = _prof(cv)
-    pal = prof.palette
+    pal = getattr(cv, "palette", prof.palette)
     if not prof.show_footer:
         return 0
     fh = prof.footer_h

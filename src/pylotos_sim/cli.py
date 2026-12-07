@@ -11,10 +11,12 @@ import argparse
 import asyncio
 import inspect
 import json
+import sys
 from pathlib import Path
 from typing import Any
 
 from pylotos_sim.mock_hal import BOARD_PRESETS, SimEnvironment, install_sim
+from pylotos_sim.pkg import pack_app_dir, unpack_ppkg
 
 _KEY_MAP = {
     "up": 0x101,
@@ -33,6 +35,9 @@ _KEY_MAP = {
 
 def load_script_target(script_path: Path) -> tuple[str, Any]:
     """Execute a PylotOS app script and return `('app', ui.App)` or `('run', fn)`."""
+    app_dir = str(script_path.resolve().parent)
+    if app_dir not in sys.path:
+        sys.path.insert(0, app_dir)
     ns: dict[str, Any] = {"__name__": "__main__", "__file__": str(script_path)}
     exec(compile(script_path.read_text(encoding="utf-8"), str(script_path), "exec"), ns)
     for key in ("app", "APP"):
@@ -424,6 +429,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--ticks", type=int, default=3, help="Async ticks before --screenshot capture")
     parser.add_argument("--list-boards", action="store_true", help="List all 30 supported boards and exit")
+    parser.add_argument("--pack", type=Path, default=None, help="Pack a modular app directory into a .ppkg bundle")
+    parser.add_argument("--out", type=Path, default=None, help="Output .ppkg path when using --pack")
+    parser.add_argument("--include-design", action="store_true", help="Include ui.design.json inside --pack .ppkg")
+    parser.add_argument("--unpack", type=Path, default=None, help="Unpack a .ppkg file into current directory or --out")
     args = parser.parse_args(argv)
 
     if args.list_boards:
@@ -432,8 +441,20 @@ def main(argv: list[str] | None = None) -> int:
             print(f"{bid:32s} {p['chip']:8s} {p['width']}x{p['height']} {p['controller']}")
         return 0
 
+    if args.pack is not None:
+        out_p = args.out or Path(f"{args.pack.resolve().name}.ppkg")
+        pkg = pack_app_dir(args.pack, out_path=out_p, include_design=args.include_design)
+        print(f"Packed {pkg['id']} ({len(pkg['files'])} files) -> {out_p}")
+        return 0
+
+    if args.unpack is not None:
+        dest = args.out or Path(args.unpack.stem)
+        written = unpack_ppkg(args.unpack, dest)
+        print(f"Unpacked {len(written)} files -> {dest}")
+        return 0
+
     if args.script is None:
-        parser.error("script path is required unless --list-boards is specified")
+        parser.error("script path is required unless --list-boards, --pack, or --unpack is specified")
 
     try:
         return asyncio.run(

@@ -63,6 +63,7 @@ class Canvas:
         self._last_draw_fn = None
         self._glyph_buf = None
         self._glyph_fb = None
+        self._palette_override = None
         self.stats = {
             "frames": 0,
             "pushed": 0,
@@ -97,8 +98,8 @@ class Canvas:
 
     @property
     def palette(self):
-        """Return active theme palette for this canvas profile."""
-        return self.profile.palette
+        """Return active theme palette (with optional PylotCSS `:root` override)."""
+        return self._palette_override if self._palette_override is not None else self.profile.palette
 
     @property
     def is_first_band(self):

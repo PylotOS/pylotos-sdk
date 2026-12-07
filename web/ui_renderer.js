@@ -58,6 +58,52 @@
   const A = (a, id, x = "") => ` data-pui-act="${a}" data-pui-id="${id}"${x}`;
   const NA = (n) => ` min="${E(n.min ?? 0)}" max="${E(n.max ?? 100)}" step="${E(n.step ?? 1)}" value="${E(n.value ?? 0)}"`;
 
+  function clsList(n) {
+    return String((n && n.cls) || "")
+      .trim()
+      .split(/\s+/)
+      .filter((c) => /^[A-Za-z0-9_-]+$/.test(c))
+      .map((c) => "pui-cls-" + c)
+      .join(" ");
+  }
+
+  function inlineStyleCss(n) {
+    const st = n && typeof n.style === "object" ? n.style : null;
+    if (!st) return "";
+    const out = [];
+    const safeVal = (v) => String(v == null ? "" : v).replace(/[;<>"']/g, "").trim();
+    if (st.display) out.push("display:" + safeVal(st.display));
+    if (st.color) out.push("color:" + safeVal(st.color));
+    if (st.background) out.push("background:" + safeVal(st.background));
+    if (st.border_color || st["border-color"]) out.push("border-color:" + safeVal(st.border_color || st["border-color"]));
+    const bw = st.border_width ?? st["border-width"];
+    if (bw !== undefined && bw !== null && bw !== "") out.push("border-width:" + (typeof bw === "number" ? bw + "px" : safeVal(bw)));
+    const br = st.border_radius ?? st["border-radius"];
+    if (br !== undefined && br !== null && br !== "") out.push("border-radius:" + (typeof br === "number" ? br + "px" : safeVal(br)));
+    const pad = st.padding;
+    if (pad !== undefined && pad !== null && pad !== "") out.push("padding:" + (typeof pad === "number" ? pad + "px" : safeVal(pad)));
+    const gap = st.gap;
+    if (gap !== undefined && gap !== null && gap !== "") out.push("gap:" + (typeof gap === "number" ? gap + "px" : safeVal(gap)));
+    if (st.accent) out.push("border-top-color:" + safeVal(st.accent));
+    return out.join(";");
+  }
+
+  function nodeAttr(n, baseStyle = "") {
+    const id = n && n.id ? ` data-pui-node="${E(n.id)}"` : "";
+    const tp = n && n.type ? ` data-pui-type="${E(n.type)}"` : "";
+    const stParts = [];
+    if (baseStyle) stParts.push(baseStyle);
+    const extraSt = inlineStyleCss(n);
+    if (extraSt) stParts.push(extraSt);
+    const st = stParts.length ? ` style="${E(stParts.join(";"))}"` : "";
+    return `${id}${tp}${st}`;
+  }
+
+  function withCls(baseClass, n) {
+    const extra = clsList(n);
+    return extra ? `${baseClass} ${extra}` : baseClass;
+  }
+
   function iconSvg(name, size) {
     const d = ICON_PATHS[String(name || "").trim().toLowerCase()];
     if (typeof d !== "string") return "";
@@ -67,40 +113,40 @@
 
   const R = {
     __proto__: null,
-    grid: (n) => D("grid", K(n), ` style="--pui-cols:${Math.max(1, +(n.cols || 2))}"`),
-    row: (n) => D("row", K(n)),
-    col: (n) => D("stack", K(n)),
-    card: (n, _, ac) => D("card", (n.title ? D("ctitle", E(n.title)) : "") + D("stack", K(n)), n.accent ? ` style="border-top:2px solid ${ac}"` : ""),
-    divider: (n) => D("div", E(n.label || "")),
-    metric: (n, _, ac) => D("card", D("ctitle", E(n.label)) + D("mval", E(n.value) + S("munit", E(n.unit || ""), ` style="color:${ac}"`)) + (n.trend ? D("mtrend", E(n.trend)) : ""), ` style="border-top:2px solid ${ac}"`),
+    grid: (n) => D(withCls("grid", n), K(n), nodeAttr(n, `--pui-cols:${Math.max(1, +(n.cols || 2))}`)),
+    row: (n) => D(withCls("row", n), K(n), nodeAttr(n)),
+    col: (n) => D(withCls("stack", n), K(n), nodeAttr(n)),
+    card: (n, _, ac) => D(withCls("card", n), (n.title ? D("ctitle", E(n.title)) : "") + D("stack", K(n)), nodeAttr(n, n.accent ? `border-top:2px solid ${ac}` : "")),
+    divider: (n) => D(withCls("div", n), E(n.label || ""), nodeAttr(n)),
+    metric: (n, _, ac) => D(withCls("card", n), D("ctitle", E(n.label)) + D("mval", E(n.value) + S("munit", E(n.unit || ""), ` style="color:${ac}"`)) + (n.trend ? D("mtrend", E(n.trend)) : ""), nodeAttr(n, `border-top:2px solid ${ac}`)),
     gauge: (n, _, ac) => {
       const mn = +(n.min || 0), mx = +(n.max || 100), v = +(n.value || 0);
       const dash = Math.round(Math.max(0, Math.min(1, mx === mn ? 0 : (v - mn) / (mx - mn))) * 126);
       const p = (c, x = "") => `<path d="M16 62 A44 44 0 0 1 104 62" fill="none" stroke="${c}" stroke-width="10" stroke-linecap="round"${x}/>`;
-      return D("card pui-gauge", D("ctitle", E(n.label)) + `<svg width="120" height="72" viewBox="0 0 120 72">${p("#334155")}${p(ac, ` stroke-dasharray="${dash} 140"`)}</svg>` + D("mval", E(n.value) + S("munit", E(n.unit || "")), ' style="font-size:1.3rem;margin-top:-18px"'), ` style="border-top:2px solid ${ac}"`);
+      return D(withCls("card pui-gauge", n), D("ctitle", E(n.label)) + `<svg width="120" height="72" viewBox="0 0 120 72">${p("#334155")}${p(ac, ` stroke-dasharray="${dash} 140"`)}</svg>` + D("mval", E(n.value) + S("munit", E(n.unit || "")), ' style="font-size:1.3rem;margin-top:-18px"'), nodeAttr(n, `border-top:2px solid ${ac}`));
     },
     progress: (n, _, ac) => {
       const pct = Math.max(0, Math.min(100, Math.round((100 * +(n.value || 0)) / (+(n.max || 100) || 1))));
-      return D("ctrl", D("ctrl-top", S("lbl", E(n.label)) + S("sub", pct + "%")) + D("pbar", D("pfill", "", ` style="width:${pct}%;background:${ac}"`)));
+      return D(withCls("ctrl", n), D("ctrl-top", S("lbl", E(n.label)) + S("sub", pct + "%")) + D("pbar", D("pfill", "", ` style="width:${pct}%;background:${ac}"`)), nodeAttr(n));
     },
     sparkline: (n, _, ac) => {
       const pts = Array.isArray(n.data) ? n.data.map(Number).filter(Number.isFinite) : [];
       const mn = pts.length ? Math.min(...pts) : 0, mx = pts.length ? Math.max(...pts) : 1, sp = mx - mn || 1;
       const d = pts.map((v, i) => `${i ? "L" : "M"}${((pts.length > 1 ? i / (pts.length - 1) : 0.5) * 200).toFixed(1)},${(52 - ((v - mn) / sp) * 44).toFixed(1)}`).join(" ");
-      return D("card", D("ctrl-top", S("ctitle", E(n.label), ' style="margin:0"') + S("kv-v", `${E(pts.length ? pts[pts.length - 1] : "--")} ${E(n.unit || "")}`, ` style="color:${ac}"`)) + `<svg viewBox="0 0 200 56" style="width:100%;height:54px;display:block" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="${ac}" stroke-width="2.5" stroke-linejoin="round"/></svg>`);
+      return D(withCls("card", n), D("ctrl-top", S("ctitle", E(n.label), ' style="margin:0"') + S("kv-v", `${E(pts.length ? pts[pts.length - 1] : "--")} ${E(n.unit || "")}`, ` style="color:${ac}"`)) + `<svg viewBox="0 0 200 56" style="width:100%;height:54px;display:block" preserveAspectRatio="none"><path d="${d}" fill="none" stroke="${ac}" stroke-width="2.5" stroke-linejoin="round"/></svg>`, nodeAttr(n));
     },
     badge: (n) => {
       const c = AC(n.tone || "info");
-      return D("kv", S("kv-k", E(n.label)) + S("pill", E(n.text), ` style="color:${c};border-color:${c}"`));
+      return D(withCls("kv", n), S("kv-k", E(n.label)) + S("pill", E(n.text), ` style="color:${c};border-color:${c}"`), nodeAttr(n));
     },
-    kv: (n) => D("kv", S("kv-k", E(n.label)) + S("kv-v", E(n.value))),
-    button: (n, id) => `<button type="button" class="pui-btn pui-btn-${E(n.variant || "primary")}"${A("click", id)}>${E(n.label)}</button>`,
-    switch: (n, id) => D("ctrl-top", S("lbl", E(n.label)) + `<button type="button" class="pui-sw${n.value ? " on" : ""}"${A("toggle", id, ` data-pui-val="${n.value ? 0 : 1}"`)}></button>`),
-    slider: (n, id) => D("ctrl", D("ctrl-top", S("lbl", E(n.label)) + S("kv-v", E(n.value) + E(n.unit || ""), ` data-pui-val-lbl="${id}"`)) + `<input type="range"${NA(n)}${A("slider", id, ` data-pui-unit="${E(n.unit || "")}"`)}>`),
-    select: (n, id) => D("ctrl", S("lbl", E(n.label)) + `<select${A("change", id)}>${(n.options || []).map((o) => `<option value="${E(o)}"${String(o) === String(n.value) ? " selected" : ""}>${E(o)}</option>`).join("")}</select>`),
-    number: (n, id) => D("ctrl", S("lbl", E(n.label)) + `<input type="number"${NA(n)}${A("number", id)}>`),
-    text: (n, id) => D("ctrl", S("lbl", E(n.label)) + `<input type="${n.password ? "password" : "text"}" value="${E(n.value || "")}" placeholder="${E(n.placeholder || "")}"${A("text", id)}>`),
-    list: (n, id) => D("stack", (n.items || []).map((it, i) => `<button type="button" class="pui-btn pui-btn-secondary" style="display:flex;justify-content:space-between"${A("select", id, ` data-pui-val="${i}"`)}><span>${E(it.label || it)}</span>${S("sub", E(it.value || ""))}</button>`).join("")),
+    kv: (n) => D(withCls("kv", n), S("kv-k", E(n.label)) + S("kv-v", E(n.value)), nodeAttr(n)),
+    button: (n, id) => `<button type="button" class="${withCls(`pui-btn pui-btn-${E(n.variant || "primary")}`, n)}"${A("click", id)}${nodeAttr(n)}>${E(n.label)}</button>`,
+    switch: (n, id) => D(withCls("ctrl-top", n), S("lbl", E(n.label)) + `<button type="button" class="pui-sw${n.value ? " on" : ""}"${A("toggle", id, ` data-pui-val="${n.value ? 0 : 1}"`)}></button>`, nodeAttr(n)),
+    slider: (n, id) => D(withCls("ctrl", n), D("ctrl-top", S("lbl", E(n.label)) + S("kv-v", E(n.value) + E(n.unit || ""), ` data-pui-val-lbl="${id}"`)) + `<input type="range"${NA(n)}${A("slider", id, ` data-pui-unit="${E(n.unit || "")}"`)}>`, nodeAttr(n)),
+    select: (n, id) => D(withCls("ctrl", n), S("lbl", E(n.label)) + `<select${A("change", id)}>${(n.options || []).map((o) => `<option value="${E(o)}"${String(o) === String(n.value) ? " selected" : ""}>${E(o)}</option>`).join("")}</select>`, nodeAttr(n)),
+    number: (n, id) => D(withCls("ctrl", n), S("lbl", E(n.label)) + `<input type="number"${NA(n)}${A("number", id)}>`, nodeAttr(n)),
+    text: (n, id) => D(withCls("ctrl", n), S("lbl", E(n.label)) + `<input type="${n.password ? "password" : "text"}" value="${E(n.value || "")}" placeholder="${E(n.placeholder || "")}"${A("text", id)}>`, nodeAttr(n)),
+    list: (n, id) => D(withCls("stack", n), (n.items || []).map((it, i) => `<button type="button" class="pui-btn pui-btn-secondary" style="display:flex;justify-content:space-between"${A("select", id, ` data-pui-val="${i}"`)}><span>${E(it.label || it)}</span>${S("sub", E(it.value || ""))}</button>`).join(""), nodeAttr(n)),
   };
 
   function renderNodeHtml(n) {
@@ -133,10 +179,12 @@
     const toast = tMsg
       ? D("toast", iconSvg((act && act.icon) || "bell", 14) + E(tMsg), ` data-pui-level="${E(tLvl)}" style="border-color:${tc};color:${tc}"`)
       : "";
+    const rawCss = typeof m.custom_css === "string" ? m.custom_css.replace(/<\/style/gi, "") : "";
+    const styleEl = rawCss ? `<style data-pui-custom="1">${rawCss}</style>` : "";
     return D(
-      "shell",
-      D("hdr", `<div>${D("title", E(m.title || "PylotOS"))}${D("sub", E(sub))}</div>${badge}`) + tabs + D("stack", body) + toast,
-      ` data-pui-theme="${E(tn)}" style="${TK.map((k) => `--pui-${k}:${E(tok[k])}`).join(";")}"`
+      withCls("shell", cur),
+      styleEl + D("hdr", `<div>${D("title", E(m.title || "PylotOS"))}${D("sub", E(sub))}</div>${badge}`) + tabs + D("stack", body) + toast,
+      `${cur && cur.id ? ` data-pui-node="${E(cur.id)}"` : ""} data-pui-theme="${E(tn)}" style="${TK.map((k) => `--pui-${k}:${E(tok[k])}`).join(";")}"`
     );
   }
 

@@ -1,6 +1,6 @@
 """PylotOS adaptive multi-display, 6-input & Web Dashboard UI/UX toolkit (`import pylotos.ui as ui`)."""
 
-from pylotos.ui import fonts, icons, theme
+from pylotos.ui import css, fonts, icons, theme
 from pylotos.ui.app import App
 from pylotos.ui.canvas import Canvas
 from pylotos.ui.components import (
@@ -26,6 +26,7 @@ from pylotos.ui.components import (
     Switch,
     TextField,
 )
+from pylotos.ui.css import StyleSheet, hex_to_rgb565, parse_pcss
 from pylotos.ui.fonts import draw_text, measure_text
 from pylotos.ui.icons import draw_icon
 from pylotos.ui.notifications import NotificationManager
@@ -69,17 +70,21 @@ __all__ = [
     "Sparkline",
     "State",
     "StatusBadge",
+    "StyleSheet",
     "Switch",
     "TextField",
     "TextInputModal",
     "ThemeManager",
+    "css",
     "draw_footer",
     "draw_icon",
     "draw_status_bar",
     "draw_text",
     "fonts",
+    "hex_to_rgb565",
     "icons",
     "measure_text",
+    "parse_pcss",
     "theme",
     "theme_manager",
 ]

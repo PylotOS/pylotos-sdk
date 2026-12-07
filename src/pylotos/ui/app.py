@@ -4,6 +4,7 @@ import hal
 from pylotos.ui import theme
 from pylotos.ui.canvas import Canvas
 from pylotos.ui.components import Screen
+from pylotos.ui.css import StyleSheet
 from pylotos.ui.notifications import NotificationManager
 from pylotos.ui.profile import DisplayProfile, InputProfile
 from pylotos.ui.state import State
@@ -38,9 +39,19 @@ class _RenderCtx:
 class App:
     """Unified PylotOS application shell driving physical displays AND Web Dashboard."""
 
-    def __init__(self, title="PylotOS App", screens=None, state=None, shell=None, poll_ms=25):
+    def __init__(
+        self,
+        title="PylotOS App",
+        screens=None,
+        state=None,
+        shell=None,
+        poll_ms=25,
+        style=None,
+        user_style=None,
+    ):
         self.title = str(title or "PylotOS App")
         self.state = state if isinstance(state, State) else State()
+        self._placeholder_screen = not bool(screens)
         self.screens = list(screens or [])
         if not self.screens:
             self.screens = [Screen("Main", children=[])]
@@ -71,10 +82,28 @@ class App:
         self.input_profile = InputProfile.detect()
         self.display_profile = DisplayProfile.detect()
 
+        self._stylesheet = StyleSheet()
+        self._user_stylesheet = StyleSheet()
+        self._merged_sheet = StyleSheet()
+        self._style_cache_key = None
+        self._styled_palette = None
+        self._styled_web_tokens = None
+        self._style_vars = {}
+
+        if style:
+            self.load_style(style, user=False)
+        if user_style:
+            self.load_style(user_style, user=True)
+        else:
+            for cand in ("user.pcss", "/apps/user.pcss"):
+                self.load_style(cand, user=True)
+
         self._index_tree()
         self.state.subscribe(self._on_state_change)
 
     def _on_theme_change(self, _name):
+        self._style_cache_key = None
+        self._frame_layout = None
         self.mark_dirty()
 
     def close(self):
@@ -89,23 +118,142 @@ class App:
         self._focus_lists = []
         counter = [0]
 
-        def _walk(node, flist):
+        def _walk(node, flist, hidden_ancestor=False):
             if not node.id:
                 node.id = "w_{}".format(counter[0])
                 counter[0] += 1
             self._widgets_by_id[node.id] = node
-            if getattr(node, "focusable", False):
+            hidden_here = hidden_ancestor or node._is_hidden()
+            if getattr(node, "focusable", False) and not hidden_here:
                 flist.append(node)
             for ch in node.iter_children():
-                _walk(ch, flist)
+                _walk(ch, flist, hidden_here)
 
         for idx, scr in enumerate(self.screens):
             if not scr.id:
                 scr.id = "scr_{}".format(idx)
+            self._widgets_by_id[scr.id] = scr
             fl = []
             for ch in scr.iter_children():
-                _walk(ch, fl)
+                _walk(ch, fl, scr._is_hidden())
             self._focus_lists.append(fl)
+
+    def add_screen(self, screen):
+        """Append a `Screen` (replacing the initial empty placeholder screen if present)."""
+        if self._placeholder_screen:
+            self.screens = [screen]
+            self._placeholder_screen = False
+        else:
+            self.screens.append(screen)
+        self._style_cache_key = None
+        self._frame_layout = None
+        self._frame_leaves = None
+        self._index_tree()
+        self.mark_dirty()
+        return screen
+
+    def include_screen(self, module_name, fn_name="build_screen", variant_fallback=True):
+        """Load a screen module with automatic per-display variant lookup (`<mod>_<kind>.py`)."""
+        kind = str(getattr(self.display_profile, "kind", "") or "").lower()
+        candidates = (
+            ["{}_{}".format(module_name, kind), module_name]
+            if (variant_fallback and kind)
+            else [module_name]
+        )
+        last_err = None
+        mod = None
+        for cand in candidates:
+            try:
+                m = __import__(cand, None, None, [fn_name])
+                if hasattr(m, fn_name):
+                    mod = m
+                    break
+            except ImportError as exc:
+                last_err = exc
+        if mod is None:
+            if last_err is not None:
+                raise last_err
+            raise ImportError("Screen builder '{}' not found in {}".format(fn_name, module_name))
+        scr = getattr(mod, fn_name)(self.state, self)
+        return self.add_screen(scr)
+
+    def load_style(self, css_or_path, user=False):
+        """Load a `.pcss` file path or inline PylotCSS text onto the app or user cascade layer."""
+        src = str(css_or_path or "")
+        if not src.strip():
+            return
+        if "{" not in src and (src.endswith(".pcss") or src.endswith(".css")):
+            try:
+                with open(src, "r") as fp:
+                    src = fp.read()
+            except OSError:
+                return
+        sheet = self._user_stylesheet if user else self._stylesheet
+        sheet.add(src)
+        self._style_cache_key = None
+        self._frame_layout = None
+        self._frame_leaves = None
+        self.mark_dirty()
+
+    def _current_merged_sheet(self):
+        merged = StyleSheet()
+        if not self._stylesheet.is_empty():
+            merged.add(self._stylesheet.raw_css)
+        if not self._user_stylesheet.is_empty():
+            merged.add(self._user_stylesheet.raw_css)
+        return merged
+
+    def _apply_styles(self, prof, target="hardware"):
+        key = (
+            prof.kind,
+            prof.width,
+            prof.height,
+            prof.color_mode,
+            prof.shape,
+            self.input_profile.primary,
+            theme.theme_manager.name,
+            self._stylesheet.rev,
+            self._user_stylesheet.rev,
+            len(self.screens),
+            target,
+        )
+        if self._style_cache_key == key:
+            return
+        ctx = {
+            "display": prof.kind,
+            "target": target,
+            "color": prof.color_mode,
+            "shape": prof.shape,
+            "orientation": "portrait" if prof.height > prof.width else "landscape",
+            "width": prof.width,
+            "height": prof.height,
+            "input": self.input_profile.primary,
+            "theme": theme.theme_manager.name,
+        }
+        merged = self._current_merged_sheet()
+        self._merged_sheet = merged
+        pal, wtok, vdict = merged.resolve_tokens(
+            ctx,
+            theme.theme_manager.palette_for(prof.mono),
+            theme.theme_manager.web_tokens(),
+        )
+        self._styled_palette = pal
+        self._styled_web_tokens = wtok
+        self._style_vars = vdict
+
+        def _apply_node(node):
+            node._svars = vdict
+            node._rstyle = merged.resolve_for(node, ctx, vdict)
+            for ch in node.iter_children():
+                _apply_node(ch)
+
+        for scr in self.screens:
+            _apply_node(scr)
+
+        self._style_cache_key = key
+        self._index_tree()
+        if self.focus_idx >= len(self._focus_lists[self.active_screen] if self.active_screen < len(self._focus_lists) else []):
+            self.focus_idx = 0
 
     def _on_state_change(self, _k, _v):
         self.mark_dirty()
@@ -373,11 +521,34 @@ class App:
         notif_dict = self.notifications.to_web_dict(now_ms=now)
         act = notif_dict.get("active")
         toast_s = act["message"] if act else ""
-        return {
+        merged = self._current_merged_sheet()
+        web_tokens = theme.theme_manager.web_tokens()
+        custom_css = ""
+        style_raw = ""
+        if not merged.is_empty():
+            ctx_web = {
+                "display": self.display_profile.kind,
+                "target": "web",
+                "color": "rgb565",
+                "shape": self.display_profile.shape,
+                "orientation": "landscape",
+                "width": 1024,
+                "height": 768,
+                "input": self.input_profile.primary,
+                "theme": theme.theme_manager.name,
+            }
+            _, web_tokens, _ = merged.resolve_tokens(
+                ctx_web,
+                theme.theme_manager.palette_for(False),
+                web_tokens,
+            )
+            custom_css = merged.to_web_css(".pui-shell")
+            style_raw = merged.raw_css
+        out = {
             "rev": self.rev,
             "title": self.title,
             "theme": theme.theme_manager.name,
-            "theme_tokens": theme.theme_manager.web_tokens(),
+            "theme_tokens": web_tokens,
             "active_screen": self.active_screen,
             "toast": toast_s,
             "notifications": notif_dict,
@@ -390,11 +561,18 @@ class App:
             },
             "screens": [s.to_web_dict() for s in self.screens],
         }
+        if custom_css:
+            out["custom_css"] = custom_css
+        if style_raw:
+            out["style_raw"] = style_raw
+        return out
 
     def _flatten_leaf_widgets(self, scr):
         out = []
 
         def _rec(node):
+            if node._is_hidden():
+                return
             ch = list(node.iter_children())
             if not ch:
                 out.append(node)
@@ -409,146 +587,160 @@ class App:
     def draw(self, cv):
         """Render the active screen (or modal) adaptively onto `cv`."""
         self.display_profile = cv.profile
-        pal = cv.palette
-        if self._modal is not None:
-            self._modal.draw(cv)
-            return
+        self._apply_styles(cv.profile, target="hardware")
+        prev_pal_ov = getattr(cv, "_palette_override", None)
+        cv._palette_override = self._styled_palette
+        try:
+            pal = cv.palette
+            if self._modal is not None:
+                self._modal.draw(cv)
+                return
 
-        cv.fill(pal["bg"])
-        scr = self.screens[self.active_screen]
-        hdr_title = scr.title if len(self.screens) == 1 else "{} ({}/{})".format(
-            scr.title, self.active_screen + 1, len(self.screens)
-        )
-        act = self.notifications.active()
-        queued_cnt = max(0, self.notifications.pending_count - (1 if act else 0))
+            cv.fill(pal["bg"])
+            scr = self.screens[self.active_screen]
+            scr_title = scr._style_text("title", scr.title)
+            hdr_title = scr_title if len(self.screens) == 1 else "{} ({}/{})".format(
+                scr_title, self.active_screen + 1, len(self.screens)
+            )
+            act = self.notifications.active()
+            queued_cnt = max(0, self.notifications.pending_count - (1 if act else 0))
 
-        ctx = _RenderCtx(self)
-        top_h = cv.profile.status_h if cv.profile.show_status_bar else 0
-        foot_h = cv.profile.footer_h if cv.profile.show_footer else 0
-        top = top_h + (2 if top_h else 1)
-        bot = cv.height - foot_h - (2 if foot_h else 1)
-        view_h = max(12, bot - top)
-        first_band = getattr(cv, "is_first_band", True)
+            ctx = _RenderCtx(self)
+            top_h = cv.profile.status_h if cv.profile.show_status_bar else 0
+            foot_h = cv.profile.footer_h if cv.profile.show_footer else 0
+            top = top_h + (2 if top_h else 1)
+            bot = cv.height - foot_h - (2 if foot_h else 1)
+            view_h = max(12, bot - top)
+            first_band = getattr(cv, "is_first_band", True)
 
-        # Micro OLED (72x40): page one leaf widget cleanly at a time
-        if cv.profile.kind == "micro_mono":
-            if first_band or self._frame_leaves is None or self._frame_leaves[0] is not scr:
-                self._frame_leaves = (scr, self._flatten_leaf_widgets(scr))
-            leaves = self._frame_leaves[1]
-            if leaves:
-                if self.page_idx >= len(leaves):
-                    self.page_idx = 0
-                w = leaves[self.page_idx]
-                wh = min(view_h, w.measure_h(cv.profile, cv.width - 2))
-                w.last_rect = (1, top, cv.width - 2, wh)
-                w.draw(cv, 1, top, cv.width - 2, wh, ctx)
-                pg = "{}/{}".format(self.page_idx + 1, len(leaves))
-                cv.text(pg, max(0, cv.width - len(pg) * 8), cv.height - 8, pal["white"])
-            return
+            # Micro OLED (72x40): page one leaf widget cleanly at a time
+            if cv.profile.kind == "micro_mono":
+                if first_band or self._frame_leaves is None or self._frame_leaves[0] is not scr:
+                    self._frame_leaves = (scr, self._flatten_leaf_widgets(scr))
+                leaves = self._frame_leaves[1]
+                if leaves:
+                    if self.page_idx >= len(leaves):
+                        self.page_idx = 0
+                    w = leaves[self.page_idx]
+                    wh = min(view_h, w.measure_h(cv.profile, cv.width - 2))
+                    w.last_rect = (1, top, cv.width - 2, wh)
+                    w.draw(cv, 1, top, cv.width - 2, wh, ctx)
+                    pg = "{}/{}".format(self.page_idx + 1, len(leaves))
+                    cv.text(pg, max(0, cv.width - len(pg) * 8), cv.height - 8, pal["white"])
+                return
 
-        # Standard / Wide / Square / Portrait / OLED / Round scrollable vertical stack
-        if (
-            first_band
-            or self._frame_layout is None
-            or self._frame_layout[0] is not scr
-            or self._frame_layout[1] != (cv.width, cv.height)
-        ):
-            gap = 2 if pal["mono"] else 4
-            y_layout = 0
-            positions = []
-            if cv.profile.is_round:
-                inscr_w = max(24, cv.profile.inscribed_rect()[2])
-                est_heights = [ch.measure_h(cv.profile, inscr_w) for ch in scr.children]
-                est_total_h = sum(est_heights) + gap * max(0, len(est_heights) - 1)
-                y_pad = (
-                    max(0, min(view_h - est_total_h, (cv.height - est_total_h) // 2 - top))
-                    if est_total_h < view_h
-                    else 0
-                )
-                for idx, ch in enumerate(scr.children):
-                    est_h = est_heights[idx]
-                    est_y = top + y_pad + y_layout - self.scroll_y
-                    lx, rx = cv.profile.safe_x_bounds(max(top, est_y), min(bot, est_y + est_h))
+            # Standard / Wide / Square / Portrait / OLED / Round scrollable vertical stack
+            if (
+                first_band
+                or self._frame_layout is None
+                or self._frame_layout[0] is not scr
+                or self._frame_layout[1] != (cv.width, cv.height)
+            ):
+                vis_children = [ch for ch in scr.children if not ch._is_hidden()]
+                root_gap = None
+                if not pal["mono"] and "--gap" in self._style_vars:
+                    try:
+                        root_gap = max(0, int(str(self._style_vars["--gap"]).replace("px", "").strip()))
+                    except Exception:
+                        root_gap = None
+                gap = 2 if pal["mono"] else (root_gap if root_gap is not None else 4)
+                y_layout = 0
+                positions = []
+                if cv.profile.is_round:
+                    inscr_w = max(24, cv.profile.inscribed_rect()[2])
+                    est_heights = [ch.measure_h(cv.profile, inscr_w) for ch in vis_children]
+                    est_total_h = sum(est_heights) + gap * max(0, len(est_heights) - 1)
+                    y_pad = (
+                        max(0, min(view_h - est_total_h, (cv.height - est_total_h) // 2 - top))
+                        if est_total_h < view_h
+                        else 0
+                    )
+                    for idx, ch in enumerate(vis_children):
+                        est_h = est_heights[idx]
+                        est_y = top + y_pad + y_layout - self.scroll_y
+                        lx, rx = cv.profile.safe_x_bounds(max(top, est_y), min(bot, est_y + est_h))
+                        cw = max(24, rx - lx)
+                        ch_h = ch.measure_h(cv.profile, cw)
+                        positions.append((ch, lx, y_layout, cw, ch_h))
+                        y_layout += ch_h + gap
+                    total_h = max(0, y_layout - gap)
+                    y_pad = (
+                        max(0, min(view_h - total_h, (cv.height - total_h) // 2 - top))
+                        if total_h < view_h
+                        else 0
+                    )
+                else:
+                    y_pad = 0
+                    base_lx, base_rx = cv.profile.safe_x_bounds(top, top + view_h)
+                    cw = max(24, base_rx - base_lx)
+                    for ch in vis_children:
+                        ch_h = ch.measure_h(cv.profile, cw)
+                        positions.append((ch, base_lx, y_layout, cw, ch_h))
+                        y_layout += ch_h + gap
+                    total_h = max(0, y_layout - gap)
+
+                fw = self.focused_widget()
+                if fw is not None and first_band:
+                    for ch, _lx, cy, _cw, ch_h in positions:
+                        if ch is fw or self._contains(ch, fw):
+                            if cy < self.scroll_y:
+                                self.scroll_y = cy
+                            elif cy + ch_h > self.scroll_y + view_h:
+                                self.scroll_y = max(0, cy + ch_h - view_h)
+                            break
+                max_scroll = max(0, total_h - view_h)
+                if self.scroll_y > max_scroll:
+                    self.scroll_y = max_scroll
+                self._frame_layout = (scr, (cv.width, cv.height), positions, y_pad)
+            else:
+                positions = self._frame_layout[2]
+                y_pad = self._frame_layout[3]
+
+            band_top = getattr(cv, "_y_off", 0)
+            band_bot = band_top + getattr(cv, "_band_h", cv.height)
+            for ch, lx, cy, cw, ch_h in positions:
+                sy = top + y_pad + cy - self.scroll_y
+                if sy + ch_h <= top or sy >= bot:
+                    continue
+                if not first_band and (sy + ch_h <= band_top or sy >= band_bot):
+                    continue
+                if cv.profile.is_round:
+                    lx, rx = cv.profile.safe_x_bounds(max(top, sy), min(bot, sy + ch_h))
                     cw = max(24, rx - lx)
-                    ch_h = ch.measure_h(cv.profile, cw)
-                    positions.append((ch, lx, y_layout, cw, ch_h))
-                    y_layout += ch_h + gap
-                total_h = max(0, y_layout - gap)
-                y_pad = (
-                    max(0, min(view_h - total_h, (cv.height - total_h) // 2 - top))
-                    if total_h < view_h
-                    else 0
-                )
-            else:
-                y_pad = 0
-                base_lx, base_rx = cv.profile.safe_x_bounds(top, top + view_h)
-                cw = max(24, base_rx - base_lx)
-                for ch in scr.children:
-                    ch_h = ch.measure_h(cv.profile, cw)
-                    positions.append((ch, base_lx, y_layout, cw, ch_h))
-                    y_layout += ch_h + gap
-                total_h = max(0, y_layout - gap)
+                ch.last_rect = (lx, sy, cw, ch_h)
+                ch.draw(cv, lx, sy, cw, ch_h, ctx)
 
-            fw = self.focused_widget()
-            if fw is not None and first_band:
-                for ch, _lx, cy, _cw, ch_h in positions:
-                    if ch is fw or self._contains(ch, fw):
-                        if cy < self.scroll_y:
-                            self.scroll_y = cy
-                        elif cy + ch_h > self.scroll_y + view_h:
-                            self.scroll_y = max(0, cy + ch_h - view_h)
-                        break
-            max_scroll = max(0, total_h - view_h)
-            if self.scroll_y > max_scroll:
-                self.scroll_y = max_scroll
-            self._frame_layout = (scr, (cv.width, cv.height), positions, y_pad)
-        else:
-            positions = self._frame_layout[2]
-            y_pad = self._frame_layout[3]
+            # Mask scroll overflow margins and render fixed top status bar & bottom hint bar on top
+            if top_h:
+                cv.fill_rect(0, top_h, cv.width, max(0, top - top_h), pal["bg"])
+            if foot_h:
+                cv.fill_rect(0, bot, cv.width, max(0, cv.height - foot_h - bot), pal["bg"])
+            draw_status_bar(cv, hdr_title, icon=getattr(scr, "icon", ""), badge_count=queued_cnt)
+            mode = "edit" if self.editing else "nav"
+            hint = self.input_profile.hint_for(mode, compact=(cv.width < 200 or cv.profile.is_round))
+            draw_footer(cv, hint)
 
-        band_top = getattr(cv, "_y_off", 0)
-        band_bot = band_top + getattr(cv, "_band_h", cv.height)
-        for ch, lx, cy, cw, ch_h in positions:
-            sy = top + y_pad + cy - self.scroll_y
-            if sy + ch_h <= top or sy >= bot:
-                continue
-            if not first_band and (sy + ch_h <= band_top or sy >= band_bot):
-                continue
-            if cv.profile.is_round:
-                lx, rx = cv.profile.safe_x_bounds(max(top, sy), min(bot, sy + ch_h))
-                cw = max(24, rx - lx)
-            ch.last_rect = (lx, sy, cw, ch_h)
-            ch.draw(cv, lx, sy, cw, ch_h, ctx)
-
-        # Mask scroll overflow margins and render fixed top status bar & bottom hint bar on top
-        if top_h:
-            cv.fill_rect(0, top_h, cv.width, max(0, top - top_h), pal["bg"])
-        if foot_h:
-            cv.fill_rect(0, bot, cv.width, max(0, cv.height - foot_h - bot), pal["bg"])
-        draw_status_bar(cv, hdr_title, icon=getattr(scr, "icon", ""), badge_count=queued_cnt)
-        mode = "edit" if self.editing else "nav"
-        hint = self.input_profile.hint_for(mode, compact=(cv.width < 200 or cv.profile.is_round))
-        draw_footer(cv, hint)
-
-        # Leveled notification / toast overlay
-        if act is not None and act.get("message"):
-            msg = act["message"]
-            lvl_col = pal.get(act.get("level", "info"), pal["focus"])
-            has_ico = bool(act.get("icon")) and hasattr(cv, "icon") and cv.width >= 120
-            ico_pad = 14 if has_ico else 0
-            ty = bot - 16
-            if cv.profile.is_round:
-                rlx, rrx = cv.profile.safe_x_bounds(ty, ty + 15)
-                max_tw = max(32, rrx - rlx)
-            else:
-                max_tw = max(32, cv.width - 12)
-            tw = min(max_tw, len(msg) * 8 + 12 + ico_pad)
-            tx = (cv.width - tw) // 2
-            cv.fill_rect(tx, ty, tw, 15, pal["bar_bg"])
-            cv.rect(tx, ty, tw, 15, lvl_col)
-            if has_ico:
-                cv.icon(act["icon"], tx + 4, ty + 2, lvl_col, size=10)
-            cv.text(msg, tx + 6 + ico_pad, ty + 3, lvl_col, max_chars=max(4, (tw - 8 - ico_pad) // 8))
+            # Leveled notification / toast overlay
+            if act is not None and act.get("message"):
+                msg = act["message"]
+                lvl_col = pal.get(act.get("level", "info"), pal["focus"])
+                has_ico = bool(act.get("icon")) and hasattr(cv, "icon") and cv.width >= 120
+                ico_pad = 14 if has_ico else 0
+                ty = bot - 16
+                if cv.profile.is_round:
+                    rlx, rrx = cv.profile.safe_x_bounds(ty, ty + 15)
+                    max_tw = max(32, rrx - rlx)
+                else:
+                    max_tw = max(32, cv.width - 12)
+                tw = min(max_tw, len(msg) * 8 + 12 + ico_pad)
+                tx = (cv.width - tw) // 2
+                cv.fill_rect(tx, ty, tw, 15, pal["bar_bg"])
+                cv.rect(tx, ty, tw, 15, lvl_col)
+                if has_ico:
+                    cv.icon(act["icon"], tx + 4, ty + 2, lvl_col, size=10)
+                cv.text(msg, tx + 6 + ico_pad, ty + 3, lvl_col, max_chars=max(4, (tw - 8 - ico_pad) // 8))
+        finally:
+            cv._palette_override = prev_pal_ov
 
     def _contains(self, container, target):
         for ch in container.iter_children():

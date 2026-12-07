@@ -8,6 +8,7 @@
     ["pylotos/ui/notifications.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/notifications.py"],
     ["pylotos/ui/canvas.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/canvas.py"],
     ["pylotos/ui/state.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/state.py"],
+    ["pylotos/ui/css.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/css.py"],
     ["pylotos/ui/components.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/components.py"],
     ["pylotos/ui/app.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/app.py"],
     ["pylotos/ui/widgets.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/widgets.py"],
