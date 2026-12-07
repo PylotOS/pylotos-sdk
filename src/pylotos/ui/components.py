@@ -557,7 +557,7 @@ class Button(Component):
         self.shortcut = str(shortcut).lower() if shortcut else None
 
     def measure_h(self, prof, w):
-        return 14 if prof.mono else 22
+        return 14 if prof.mono else (20 if (prof.is_round and prof.height <= 240) else 22)
 
     def _trigger(self, app):
         if callable(self.on_click):
@@ -598,10 +598,10 @@ class Button(Component):
             if foc:
                 cv.rect(x + 1, y + 1, w - 2, h - 2, pal["focus"])
         lbl = self.label
-        max_c = max(3, (w - 8) // 8)
+        max_c = max(3, (w - 2) // 8)
         if len(lbl) > max_c:
             lbl = lbl[: max(1, max_c - 1)] + "~"
-        tx = x + max(2, (w - len(lbl) * 8) // 2)
+        tx = x + max(1, (w - len(lbl) * 8) // 2)
         cv.text(lbl, tx, y + max(2, (h - 8) // 2), fg)
 
     def to_web_dict(self):
@@ -728,7 +728,7 @@ class Slider(_Control):
         return self.set(nv, app)
 
     def measure_h(self, prof, w):
-        return 22 if prof.mono else 28
+        return 22 if prof.mono else (26 if (prof.is_round and prof.height <= 240) else 28)
 
     def handle_input(self, action, payload, app):
         wrap = app.input_profile.primary == "single_btn"
@@ -765,7 +765,9 @@ class Slider(_Control):
         pct = max(0, min(100, int(((float(v) - self.min) / span) * 100)))
         bar_fg = theme.BLACK if (foc and pal["mono"]) else (pal["edit"] if ed else pal["accent"])
         bar_bg = theme.WHITE if (foc and pal["mono"]) else pal["bg"]
-        cv.progress_bar(x + 5, y + 13, max(12, w - 10), 7 if pal["mono"] else 10, pct, fg=bar_fg, bg=bar_bg)
+        bar_y = y + (12 if h <= 26 else 13)
+        bar_h = 7 if pal["mono"] else (9 if h <= 26 else 10)
+        cv.progress_bar(x + 5, bar_y, max(12, w - 10), bar_h, pct, fg=bar_fg, bg=bar_bg)
 
     def to_web_dict(self):
         return {

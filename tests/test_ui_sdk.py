@@ -273,3 +273,141 @@ console.log("UI_RENDERER_OK");
 """
     res = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
     assert "UI_RENDERER_OK" in res.stdout
+
+
+def test_round_display_inscribed_square_and_zero_truncation() -> None:
+    """Verify 240x240 & 300x300 round displays use equator-centered chord bounds with zero '~' truncation."""
+    install_sim("m5stack_dial")
+    ui = _reload_ui()
+
+    p240 = ui.DisplayProfile(240, 240, "GC9A01")
+    p300 = ui.DisplayProfile(300, 300, "GC9A01", shape="round")
+    assert p240.inscribed_rect() == (39, 39, 162, 162)
+    assert p300.inscribed_rect() == (49, 49, 202, 202)
+    assert p300.max_grid_cols == 2
+
+    def _build_plc_app():
+        st = ui.State(ch1=True, ch2=False, voltage=24.0, estop=False)
+        return ui.App(
+            "PLC Control",
+            state=st,
+            screens=[
+                ui.Screen(
+                    "PLC Outputs",
+                    children=[
+                        ui.StatusBadge(
+                            "Safety Loop",
+                            lambda: "LOCKED" if st.estop else "ARMED",
+                            tone=lambda: "err" if st.estop else "ok",
+                        ),
+                        ui.Card(
+                            "Channels",
+                            accent="gold",
+                            children=[
+                                ui.Switch("Relay K1 (Pump)", st.bind("ch1")),
+                                ui.Switch("Relay K2 (Fan)", st.bind("ch2")),
+                                ui.NumberField("Bus Limit", st.bind("voltage"), min=12, max=48, step=1, unit="V"),
+                            ],
+                        ),
+                        ui.Row(
+                            gap=4,
+                            children=[
+                                ui.Button("Reset / Arm", variant="secondary"),
+                                ui.Button("E-STOP", variant="danger"),
+                            ],
+                        ),
+                    ],
+                )
+            ],
+        )
+
+    def _build_thermostat_app():
+        st = ui.State(
+            temp=22.4,
+            target=22.5,
+            heat=True,
+            mode="Auto",
+            room="Lab",
+            hist=[21.2, 21.5, 21.9, 22.1, 22.4],
+        )
+        return ui.App(
+            "Smart Thermostat",
+            state=st,
+            screens=[
+                ui.Screen(
+                    "Overview",
+                    children=[
+                        ui.Grid(
+                            cols=2,
+                            children=[
+                                ui.Metric("Room", st.bind("temp"), unit="C", accent="cyan"),
+                                ui.Gauge("Target", st.bind("target"), min=16, max=30, unit="C", accent="gold"),
+                            ],
+                        ),
+                        ui.Sparkline("History", st.bind("hist"), unit="C", accent="cyan"),
+                        ui.StatusBadge(
+                            "Heater",
+                            lambda: "ACTIVE" if st.heat else "IDLE",
+                            tone=lambda: "ok" if st.heat else "muted",
+                        ),
+                    ],
+                ),
+                ui.Screen(
+                    "Controls",
+                    children=[
+                        ui.Card(
+                            "Climate",
+                            children=[
+                                ui.Switch("Heating", st.bind("heat")),
+                                ui.Slider("Target", st.bind("target"), min=16, max=30, step=0.5, unit="C"),
+                                ui.Select("Mode", st.bind("mode"), options=["Auto", "Eco", "Comfort"]),
+                                ui.TextField("Room Name", st.bind("room")),
+                                ui.Button("Boost 25C", variant="primary"),
+                            ],
+                        )
+                    ],
+                ),
+            ],
+        )
+
+    for disp_info in (
+        None,
+        {"present": True, "width": 300, "height": 300, "controller": "GC9A01", "color_mode": "rgb565", "shape": "round"},
+    ):
+        for app_builder, scr_indices in ((_build_plc_app, [0]), (_build_thermostat_app, [0, 1])):
+            app = app_builder()
+            for scr_idx in scr_indices:
+                app.set_screen(scr_idx)
+                cv = ui.Canvas(display_info=disp_info)
+                drawn_texts: list[str] = []
+                orig_text = cv.text
+
+                def _spy_text(s, x, y, col=None, max_chars=0, _orig=orig_text, _out=drawn_texts):
+                    txt = str(s)
+                    if max_chars > 0 and len(txt) > max_chars:
+                        txt = txt[: max(1, max_chars - 1)] + "~"
+                    _out.append(txt)
+                    return _orig(s, x, y, col=col, max_chars=max_chars)
+
+                cv.text = _spy_text  # type: ignore[method-assign]
+                cv.render(app.draw, force=True)
+
+                truncated = [t for t in drawn_texts if "~" in t]
+                assert not truncated, (
+                    f"Unexpected truncation on {cv.width}x{cv.height} screen {scr_idx}: {truncated}"
+                )
+
+                cx, cy = cv.width / 2.0, cv.height / 2.0
+                r = min(cv.width, cv.height) / 2.0
+                for ch in app.screens[scr_idx].children:
+                    if ch.last_rect is None:
+                        continue
+                    rx, ry, rw, rh = ch.last_rect
+                    if ry + rh > cv.height - cv.profile.footer_h or ry < cv.profile.status_h:
+                        continue
+                    for px, py in ((rx, ry), (rx + rw, ry), (rx, ry + rh), (rx + rw, ry + rh)):
+                        dist = ((px - cx) ** 2 + (py - cy) ** 2) ** 0.5
+                        assert dist <= r + 0.5, (
+                            f"Widget {ch.kind} corner ({px},{py}) exceeds round radius {r} (dist={dist:.1f})"
+                        )
+

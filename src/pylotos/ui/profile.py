@@ -67,11 +67,34 @@ class DisplayProfile:
 
         # Responsive sizing metrics
         self.show_status_bar = self.present and self.height >= 60
-        self.status_h = 0 if not self.show_status_bar else (12 if self.mono else (22 if self.is_round else 16))
+        self.status_h = (
+            0
+            if not self.show_status_bar
+            else (
+                12
+                if self.mono
+                else (max(34, int(min(self.width, self.height) * 0.15)) if self.is_round else 16)
+            )
+        )
         self.show_footer = self.present and self.height >= 128
-        self.footer_h = 0 if not self.show_footer else (18 if self.is_round else 13)
-        self.max_grid_cols = 1 if self.width < 180 else (2 if self.width < 300 else 3)
-        self.row_h = 11 if self.kind == "micro_mono" else (13 if self.mono else (18 if self.height <= 140 else 22))
+        self.footer_h = (
+            0
+            if not self.show_footer
+            else (max(28, int(min(self.width, self.height) * 0.125)) if self.is_round else 13)
+        )
+        if self.is_round:
+            self.max_grid_cols = 1 if self.width < 180 else (2 if self.width < 360 else 3)
+        else:
+            self.max_grid_cols = 1 if self.width < 180 else (2 if self.width < 300 else 3)
+        self.row_h = (
+            11
+            if self.kind == "micro_mono"
+            else (
+                13
+                if self.mono
+                else (18 if self.height <= 140 else (20 if (self.is_round and self.height <= 240) else 22))
+            )
+        )
         self.pad = 1 if self.kind == "micro_mono" else (2 if self.mono else 4)
         self.allow_scaled_text = (not self.mono) and self.width >= 128 and self.height >= 128
 
@@ -94,6 +117,24 @@ class DisplayProfile:
             shape=info.get("shape"),
         )
 
+    def _round_safe_radius(self):
+        r = min(self.width, self.height) // 2
+        bezel = max(4, min(6, r // 24))
+        return max(8, r - bezel)
+
+    def inscribed_rect(self):
+        """Return `(x, y, w, h)` of the largest axis-aligned safe square inside a round display."""
+        if not self.present:
+            return (0, 0, 0, 0)
+        if not self.is_round:
+            m = self.pad
+            return (m, m, max(16, self.width - m * 2), max(16, self.height - m * 2))
+        r_safe = self._round_safe_radius()
+        half = _isqrt(2 * r_safe * r_safe) // 2
+        cx = self.width // 2
+        cy = self.height // 2
+        return (cx - half, cy - half, half * 2, half * 2)
+
     def safe_x_bounds(self, y0, y1=None):
         """Return `(left_x, right_x)` guaranteed inside physical glass (crucial for round GC9A01)."""
         if not self.present:
@@ -103,12 +144,11 @@ class DisplayProfile:
             return (m, max(m + 8, self.width - m))
         if y1 is None:
             y1 = y0 + 16
-        r = min(self.width, self.height) // 2
         cx = self.width // 2
         cy = self.height // 2
         # Pick the vertical endpoint farthest from center for conservative chord width
         dy = max(abs(int(y0) - cy), abs(int(y1) - cy))
-        r_safe = max(8, r - 6)
+        r_safe = self._round_safe_radius()
         if dy >= r_safe:
             half = max(24, r_safe // 3)
         else:
@@ -123,10 +163,10 @@ class DisplayProfile:
         """Return `(x, y, w, h)` usable area between status bar and footer."""
         top = self.status_h + (2 if self.show_status_bar else 0)
         bot = self.height - self.footer_h - (2 if self.show_footer else 0)
-        left, right = self.safe_x_bounds(top, bot)
         if self.is_round:
-            # Round displays use per-widget safe_x_bounds; default box uses mid-circle width
-            left, right = (14, max(30, self.width - 14))
+            ix, _iy, iw, _ih = self.inscribed_rect()
+            return (ix, top, max(16, iw), max(16, bot - top))
+        left, right = self.safe_x_bounds(top, bot)
         return (left, top, max(16, right - left), max(16, bot - top))
 
 
@@ -140,9 +180,9 @@ _HINTS = {
     },
     "text": {
         "keyboard": ("Type Enter:OK Esc",),
-        "touch": ("Tap Keys  OK/DEL",),
+        "touch": ("Tap Keys  OK/DEL", "Tap OK/DEL"),
         "single_btn": ("1x:Char Hold:Pick 2x:Esc",),
-        "": ("Turn:Char Click:Pick",),
+        "": ("Turn:Char Click:Pick", "Turn Click"),
     },
     "nav": {
         "single_btn": ("1x:Next Hold:OK 2x:Back", "1x:Dn Hold:OK"),

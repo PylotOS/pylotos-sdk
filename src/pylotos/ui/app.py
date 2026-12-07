@@ -421,12 +421,10 @@ class App:
         )
         act = self.notifications.active()
         queued_cnt = max(0, self.notifications.pending_count - (1 if act else 0))
-        top_h = draw_status_bar(cv, hdr_title, icon=getattr(scr, "icon", ""), badge_count=queued_cnt)
-        mode = "edit" if self.editing else "nav"
-        hint = self.input_profile.hint_for(mode, compact=cv.width < 200)
-        foot_h = draw_footer(cv, hint)
 
         ctx = _RenderCtx(self)
+        top_h = cv.profile.status_h if cv.profile.show_status_bar else 0
+        foot_h = cv.profile.footer_h if cv.profile.show_footer else 0
         top = top_h + (2 if top_h else 1)
         bot = cv.height - foot_h - (2 if foot_h else 1)
         view_h = max(12, bot - top)
@@ -458,18 +456,38 @@ class App:
             gap = 2 if pal["mono"] else 4
             y_layout = 0
             positions = []
-            base_lx, base_rx = cv.profile.safe_x_bounds(top, top + view_h)
-            for ch in scr.children:
-                if cv.profile.is_round:
-                    est_y = top + y_layout - self.scroll_y
-                    lx, rx = cv.profile.safe_x_bounds(max(top, est_y), min(bot, est_y + 28))
-                else:
-                    lx, rx = base_lx, base_rx
-                cw = max(24, rx - lx)
-                ch_h = ch.measure_h(cv.profile, cw)
-                positions.append((ch, lx, y_layout, cw, ch_h))
-                y_layout += ch_h + gap
-            total_h = max(0, y_layout - gap)
+            if cv.profile.is_round:
+                inscr_w = max(24, cv.profile.inscribed_rect()[2])
+                est_heights = [ch.measure_h(cv.profile, inscr_w) for ch in scr.children]
+                est_total_h = sum(est_heights) + gap * max(0, len(est_heights) - 1)
+                y_pad = (
+                    max(0, min(view_h - est_total_h, (cv.height - est_total_h) // 2 - top))
+                    if est_total_h < view_h
+                    else 0
+                )
+                for ch, est_h in zip(scr.children, est_heights):
+                    est_y = top + y_pad + y_layout - self.scroll_y
+                    lx, rx = cv.profile.safe_x_bounds(max(top, est_y), min(bot, est_y + est_h))
+                    cw = max(24, rx - lx)
+                    ch_h = ch.measure_h(cv.profile, cw)
+                    positions.append((ch, lx, y_layout, cw, ch_h))
+                    y_layout += ch_h + gap
+                total_h = max(0, y_layout - gap)
+                y_pad = (
+                    max(0, min(view_h - total_h, (cv.height - total_h) // 2 - top))
+                    if total_h < view_h
+                    else 0
+                )
+            else:
+                y_pad = 0
+                base_lx, base_rx = cv.profile.safe_x_bounds(top, top + view_h)
+                cw = max(24, base_rx - base_lx)
+                for ch in scr.children:
+                    ch_h = ch.measure_h(cv.profile, cw)
+                    positions.append((ch, base_lx, y_layout, cw, ch_h))
+                    y_layout += ch_h + gap
+                total_h = max(0, y_layout - gap)
+
             fw = self.focused_widget()
             if fw is not None and first_band:
                 for ch, _lx, cy, _cw, ch_h in positions:
@@ -482,14 +500,15 @@ class App:
             max_scroll = max(0, total_h - view_h)
             if self.scroll_y > max_scroll:
                 self.scroll_y = max_scroll
-            self._frame_layout = (scr, (cv.width, cv.height), positions)
+            self._frame_layout = (scr, (cv.width, cv.height), positions, y_pad)
         else:
             positions = self._frame_layout[2]
+            y_pad = self._frame_layout[3]
 
         band_top = getattr(cv, "_y_off", 0)
         band_bot = band_top + getattr(cv, "_band_h", cv.height)
         for ch, lx, cy, cw, ch_h in positions:
-            sy = top + cy - self.scroll_y
+            sy = top + y_pad + cy - self.scroll_y
             if sy + ch_h <= top or sy >= bot:
                 continue
             if not first_band and (sy + ch_h <= band_top or sy >= band_bot):
@@ -500,15 +519,30 @@ class App:
             ch.last_rect = (lx, sy, cw, ch_h)
             ch.draw(cv, lx, sy, cw, ch_h, ctx)
 
+        # Mask scroll overflow margins and render fixed top status bar & bottom hint bar on top
+        if top_h:
+            cv.fill_rect(0, top_h, cv.width, max(0, top - top_h), pal["bg"])
+        if foot_h:
+            cv.fill_rect(0, bot, cv.width, max(0, cv.height - foot_h - bot), pal["bg"])
+        draw_status_bar(cv, hdr_title, icon=getattr(scr, "icon", ""), badge_count=queued_cnt)
+        mode = "edit" if self.editing else "nav"
+        hint = self.input_profile.hint_for(mode, compact=(cv.width < 200 or cv.profile.is_round))
+        draw_footer(cv, hint)
+
         # Leveled notification / toast overlay
         if act is not None and act.get("message"):
             msg = act["message"]
             lvl_col = pal.get(act.get("level", "info"), pal["focus"])
             has_ico = bool(act.get("icon")) and hasattr(cv, "icon") and cv.width >= 120
             ico_pad = 14 if has_ico else 0
-            tw = min(cv.width - 12, len(msg) * 8 + 12 + ico_pad)
-            tx = (cv.width - tw) // 2
             ty = bot - 16
+            if cv.profile.is_round:
+                rlx, rrx = cv.profile.safe_x_bounds(ty, ty + 15)
+                max_tw = max(32, rrx - rlx)
+            else:
+                max_tw = max(32, cv.width - 12)
+            tw = min(max_tw, len(msg) * 8 + 12 + ico_pad)
+            tx = (cv.width - tw) // 2
             cv.fill_rect(tx, ty, tw, 15, pal["bar_bg"])
             cv.rect(tx, ty, tw, 15, lvl_col)
             if has_ico:

@@ -30,11 +30,13 @@ def draw_status_bar(cv, title="PylotOS", icon="", badge_count=0):
     cv.fill_rect(0, 0, cv.width, bar_h, pal["bar_bg"])
     cv.hline(0, bar_h - 1, cv.width, pal["border"])
 
-    ty = max(1, (bar_h - 8) // 2)
-    left_x, right_x = prof.safe_x_bounds(ty, ty + 8)
     if prof.is_round:
+        ty = max(4, bar_h - 12)
         cv.text_center(title, ty, pal["accent"])
         return bar_h
+
+    ty = max(1, (bar_h - 8) // 2)
+    left_x, right_x = prof.safe_x_bounds(ty, ty + 8)
 
     right_parts = []
     if badge_count and int(badge_count) > 0:
@@ -88,10 +90,11 @@ def draw_footer(cv, hint):
     y = cv.height - fh
     cv.fill_rect(0, y, cv.width, fh, pal["bar_bg"])
     cv.hline(0, y, cv.width, pal["border"])
-    ty = y + max(2, (fh - 8) // 2)
     if prof.is_round:
+        ty = y + 3
         cv.text_center(hint, ty, pal["muted"])
         return fh
+    ty = y + max(2, (fh - 8) // 2)
     left_x, right_x = prof.safe_x_bounds(ty, ty + 8)
     max_c = max(4, (right_x - left_x) // 8)
     cv.text(hint, left_x, ty, pal["muted"], max_chars=max_c)
@@ -330,7 +333,7 @@ class TextInputModal:
         pal = prof.palette
         cv.fill(pal["bg"])
         draw_status_bar(cv, self.prompt)
-        draw_footer(cv, self._inp.hint_for("text", compact=cv.width < 200))
+        draw_footer(cv, self._inp.hint_for("text", compact=(cv.width < 200 or prof.is_round)))
 
         shown = ("*" * (len(self.value) - 1) + self.value[-1]) if (self.password and self.value) else self.value
         shown_cursor = shown + "_"
@@ -447,7 +450,7 @@ class ConfirmDialog:
         pal = prof.palette
         cv.fill(pal["bg"])
         draw_status_bar(cv, "Confirm: " + self.source)
-        draw_footer(cv, "Enter/Y:Allow  Esc/N:Deny")
+        draw_footer(cv, "Y:OK  N:Deny" if prof.is_round else "Enter/Y:Allow  Esc/N:Deny")
 
         box_y = prof.status_h + 4
         box_h = max(32, cv.height - box_y - prof.footer_h - 4)
