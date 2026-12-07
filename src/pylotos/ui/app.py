@@ -465,7 +465,8 @@ class App:
                     if est_total_h < view_h
                     else 0
                 )
-                for ch, est_h in zip(scr.children, est_heights):
+                for idx, ch in enumerate(scr.children):
+                    est_h = est_heights[idx]
                     est_y = top + y_pad + y_layout - self.scroll_y
                     lx, rx = cv.profile.safe_x_bounds(max(top, est_y), min(bot, est_y + est_h))
                     cw = max(24, rx - lx)
