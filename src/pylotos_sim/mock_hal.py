@@ -123,6 +123,63 @@ class SimFrameBuffer:
 
 
 @dataclass
+class VirtualHardwareState:
+    """Simulated virtual peripherals, I2C bus responders, and 25Hz telemetry batching."""
+
+    i2c_devices: dict[int, dict[int, bytes]] = field(
+        default_factory=lambda: {
+            0: {
+                0x28: b"\x00",
+                0x38: b"\x00",
+                0x3C: b"\x00",
+                0x44: b"\x67\x00\x00\x78\x00\x00",
+                0x51: b"\x00",
+                0x5F: b"\x00",
+                0x70: b"\x00",
+                0x76: b"\x55\x00\x00\x20\x00\x00\x30\x00",
+            },
+            1: {
+                0x3C: b"\x00",
+                0x43: b"\x00",
+                0x44: b"\x67\x00\x00\x78\x00\x00",
+                0x51: b"\x00",
+                0x5F: b"\x00",
+                0x70: b"\x00",
+                0x76: b"\x55\x00\x00\x20\x00\x00\x30\x00",
+            },
+        }
+    )
+    i2c_bus_pins: dict[int, tuple[int, int, int]] = field(default_factory=dict)
+    mux_channel: int = 0
+    _pending_telemetry: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    _last_flush_ms: int = -1000
+
+    def record_telemetry(
+        self, alias: str, kind: str, value: Any, now_ms: int | None = None
+    ) -> None:
+        ts = int(now_ms) if now_ms is not None else 0
+        self._pending_telemetry[(str(alias), str(kind))] = {
+            "alias": str(alias),
+            "kind": str(kind),
+            "value": value,
+            "ts_ms": ts,
+        }
+
+    def drain_telemetry(
+        self, now_ms: int | None = None, *, min_interval_ms: int = 40, force: bool = False
+    ) -> list[dict[str, Any]]:
+        ts = int(now_ms) if now_ms is not None else (self._last_flush_ms + min_interval_ms)
+        if not force and (ts - self._last_flush_ms) < min_interval_ms:
+            return []
+        if not self._pending_telemetry:
+            return []
+        out = list(self._pending_telemetry.values())
+        self._pending_telemetry.clear()
+        self._last_flush_ms = ts
+        return out
+
+
+@dataclass
 class SimEnvironment:
     """Simulated ESP32 display framebuffer, input event queue, and UI publication capture."""
 
@@ -133,10 +190,12 @@ class SimEnvironment:
     blits: list[tuple[int, int, int, int]] = field(default_factory=list)
     beeps: list[tuple[int, int, int]] = field(default_factory=list)
     published_ui: list[tuple[int, bytes]] = field(default_factory=list)
+    virtual_hw: VirtualHardwareState = field(default_factory=VirtualHardwareState)
     backlight: int = 85
     display_sleeping: bool = False
 
     def __post_init__(self) -> None:
+        self._orig_preset = dict(self.preset)
         w = int(self.preset["width"])
         h = int(self.preset["height"])
         self.screen = bytearray(w * h * 2) if (w > 0 and h > 0) else bytearray()
@@ -345,8 +404,6 @@ def _attach_core_hal(
     inp: dict[str, Any],
 ) -> None:
     preset = env.preset
-    w = int(preset["width"])
-    h = int(preset["height"])
 
     hal_mod.board_info = lambda: {  # type: ignore[attr-defined]
         "board_id": env.board_id,
@@ -357,25 +414,63 @@ def _attach_core_hal(
         "caps": list(caps),
     }
     hal_mod.has_cap = lambda c: c in caps  # type: ignore[attr-defined]
-    hal_mod.display_info = lambda: {  # type: ignore[attr-defined]
-        "present": w > 0 and h > 0,
-        "controller": preset["controller"],
-        "width": w,
-        "height": h,
-        "color_mode": preset["color_mode"],
-        "shape": preset["shape"],
-    }
+    def _display_info():
+        p = env.preset
+        cw = int(p["width"])
+        ch = int(p["height"])
+        return {
+            "present": cw > 0 and ch > 0,
+            "controller": p["controller"],
+            "width": cw,
+            "height": ch,
+            "color_mode": p["color_mode"],
+            "shape": p["shape"],
+        }
+
+    hal_mod.display_info = _display_info  # type: ignore[attr-defined]
     hal_mod.input_info = lambda: dict(inp)  # type: ignore[attr-defined]
 
     def _blit(buf, x, y, bw, bh):
+        cw = int(env.preset["width"])
         env.blits.append((x, y, bw, bh))
         mv = memoryview(buf)
         for row in range(bh):
             src_off = row * bw * 2
-            dst_off = ((y + row) * w + x) * 2
+            dst_off = ((y + row) * cw + x) * 2
             env.screen[dst_off : dst_off + bw * 2] = mv[src_off : src_off + bw * 2]
 
+    def _display_attach(
+        controller: str,
+        width: int,
+        height: int,
+        *,
+        color_mode: str = "mono",
+        shape: str = "rect",
+        bus: str = "i2c",
+        addr: int = 0x3C,
+    ) -> bool:
+        _ = (bus, addr)
+        env.preset = {
+            **env.preset,
+            "width": int(width),
+            "height": int(height),
+            "color_mode": color_mode,
+            "shape": shape,
+            "controller": controller,
+        }
+        env.screen = bytearray(int(width) * int(height) * 2)
+        return True
+
+    def _display_detach() -> bool:
+        env.preset = dict(env._orig_preset)
+        ow = int(env.preset["width"])
+        oh = int(env.preset["height"])
+        env.screen = bytearray(ow * oh * 2) if (ow > 0 and oh > 0) else bytearray()
+        return True
+
     hal_mod.display_blit = _blit  # type: ignore[attr-defined]
+    hal_mod.display_attach = _display_attach  # type: ignore[attr-defined]
+    hal_mod.display_detach = _display_detach  # type: ignore[attr-defined]
     hal_mod.display_fill = lambda _c: None  # type: ignore[attr-defined]
     hal_mod.display_backlight = lambda pct: setattr(env, "backlight", int(pct))  # type: ignore[attr-defined]
     hal_mod.display_sleep = lambda en=True: (setattr(env, "display_sleeping", bool(en)) or True)  # type: ignore[attr-defined]
@@ -386,7 +481,7 @@ def _attach_core_hal(
     hal_mod.mem_info = lambda: {  # type: ignore[attr-defined]
         "heap_free_bytes": 196 * 1024,
         "heap_min_free_bytes": 160 * 1024,
-        "psram_free_bytes": (6 * 1024 * 1024) if preset.get("psram") else 0,
+        "psram_free_bytes": (6 * 1024 * 1024) if env.preset.get("psram") else 0,
     }
     hal_mod.pm_configure = lambda max_mhz=240, min_mhz=80, light_sleep=False: {  # type: ignore[attr-defined]
         "max_mhz": int(max_mhz or 240),
@@ -404,7 +499,73 @@ def _attach_core_hal(
     hal_mod.sd_info = lambda: {"present": "sdcard" in caps, "mounted": "sdcard" in caps, "size_mb": 16384}  # type: ignore[attr-defined]
     hal_mod.mdns_start = lambda hostname, instance_name=None, services=None: True  # type: ignore[attr-defined]
     hal_mod.mdns_stop = lambda: True  # type: ignore[attr-defined]
-    hal_mod.i2c_scan = lambda port=0: [0x28, 0x38, 0x51] if port == 0 else [0x43]  # type: ignore[attr-defined]
+
+    def _board_i2c_buses() -> list[dict[str, Any]]:
+        bid = env.board_id
+        if bid == "m5stack_cores3":
+            return [
+                {"port": 0, "sda": 12, "scl": 11, "initialized_at_boot": True},
+                {"port": 1, "sda": 2, "scl": 1, "initialized_at_boot": False},
+            ]
+        if bid == "m5stack_core2":
+            return [
+                {"port": 0, "sda": 21, "scl": 22, "initialized_at_boot": True},
+                {"port": 1, "sda": 32, "scl": 33, "initialized_at_boot": False},
+            ]
+        if bid == "m5stack_cardputer_adv":
+            return [
+                {"port": 0, "sda": 8, "scl": 9, "initialized_at_boot": True},
+                {"port": 1, "sda": 2, "scl": 1, "initialized_at_boot": False},
+            ]
+        if bid == "m5stack_dial":
+            return [
+                {"port": 0, "sda": 11, "scl": 12, "initialized_at_boot": True},
+                {"port": 1, "sda": 13, "scl": 15, "initialized_at_boot": False},
+            ]
+        if bid == "seeed_xiao_esp32s3":
+            return [{"port": 1, "sda": 5, "scl": 6, "initialized_at_boot": False}]
+        return [{"port": 0, "sda": 21, "scl": 22, "initialized_at_boot": False}]
+
+    hal_mod.bus_info = lambda: {"i2c_buses": _board_i2c_buses()}  # type: ignore[attr-defined]
+
+    def _i2c_init(port=0, sda=-1, scl=-1, freq=400000):
+        env.virtual_hw.i2c_bus_pins[int(port)] = (int(sda), int(scl), int(freq))
+        return True
+
+    def _i2c_scan(port=0):
+        devs = env.virtual_hw.i2c_devices.get(int(port), {})
+        return sorted(devs.keys())
+
+    def _i2c_writeto(port, addr, buf):
+        p, a = int(port), int(addr)
+        raw = bytes(buf)
+        if a == 0x70 and len(raw) >= 1:
+            env.virtual_hw.mux_channel = raw[0]
+        env.virtual_hw.i2c_devices.setdefault(p, {})[a] = raw
+        return len(raw)
+
+    def _i2c_readfrom(port, addr, nbytes):
+        p, a, n = int(port), int(addr), int(nbytes)
+        val = env.virtual_hw.i2c_devices.get(p, {}).get(a, b"")
+        return (val + b"\x00" * n)[:n]
+
+    def _i2c_writeto_mem(port, addr, reg, buf):
+        _ = reg
+        return _i2c_writeto(port, addr, buf)
+
+    def _i2c_readfrom_mem(port, addr, reg, nbytes):
+        p, a, r, n = int(port), int(addr), int(reg), int(nbytes)
+        if a == 0x76 and r == 0xD0:
+            return b"\x60"[:n]
+        return _i2c_readfrom(p, a, n)
+
+    hal_mod.i2c_init = _i2c_init  # type: ignore[attr-defined]
+    hal_mod.i2c_recover = lambda port=0: True  # type: ignore[attr-defined]
+    hal_mod.i2c_scan = _i2c_scan  # type: ignore[attr-defined]
+    hal_mod.i2c_writeto = _i2c_writeto  # type: ignore[attr-defined]
+    hal_mod.i2c_readfrom = _i2c_readfrom  # type: ignore[attr-defined]
+    hal_mod.i2c_writeto_mem = _i2c_writeto_mem  # type: ignore[attr-defined]
+    hal_mod.i2c_readfrom_mem = _i2c_readfrom_mem  # type: ignore[attr-defined]
 
 
 def _attach_net_hal(

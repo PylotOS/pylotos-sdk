@@ -13,7 +13,23 @@
     ["pylotos/ui/app.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/app.py"],
     ["pylotos/ui/widgets.py", "github:PylotOS/pylotos-sdk/src/pylotos/ui/widgets.py"],
     ["pylotos/wireless.py", "github:PylotOS/pylotos-sdk/src/pylotos/wireless.py"],
-    ["pylotos/wired.py", "github:PylotOS/pylotos-sdk/src/pylotos/wired.py"]
+    ["pylotos/wired.py", "github:PylotOS/pylotos-sdk/src/pylotos/wired.py"],
+    ["pylotos/rig.py", "github:PylotOS/pylotos-sdk/src/pylotos/rig.py"],
+    ["pylotos/drivers/__init__.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/__init__.py"],
+    ["pylotos/drivers/act_buzzer.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/act_buzzer.py"],
+    ["pylotos/drivers/act_neopixel.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/act_neopixel.py"],
+    ["pylotos/drivers/act_relay.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/act_relay.py"],
+    ["pylotos/drivers/act_servo.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/act_servo.py"],
+    ["pylotos/drivers/disp_oled_i2c.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/disp_oled_i2c.py"],
+    ["pylotos/drivers/disp_tft_spi.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/disp_tft_spi.py"],
+    ["pylotos/drivers/hub_pahub2.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/hub_pahub2.py"],
+    ["pylotos/drivers/inp_cardkb.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/inp_cardkb.py"],
+    ["pylotos/drivers/inp_nav_joystick.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/inp_nav_joystick.py"],
+    ["pylotos/drivers/inp_rotary_ky040.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/inp_rotary_ky040.py"],
+    ["pylotos/drivers/sens_dht.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_dht.py"],
+    ["pylotos/drivers/sens_ds18b20.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_ds18b20.py"],
+    ["pylotos/drivers/sens_env_i2c.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_env_i2c.py"],
+    ["pylotos/drivers/sens_hcsr04.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_hcsr04.py"]
   ],
   "version": "2026.12.0.dev0"
 }

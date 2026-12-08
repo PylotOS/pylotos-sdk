@@ -42,10 +42,11 @@ class Canvas:
     `sparkline`, `text_scaled`).
     """
 
-    def __init__(self, display_info=None):
+    def __init__(self, display_info=None, blit_fn=None):
         info = display_info if display_info is not None else (
             hal.display_info() if hasattr(hal, "display_info") else {"present": False}
         )
+        self._blit_fn = blit_fn
         self.profile = DisplayProfile.detect(info)
         self.present = bool(self.profile.present) and framebuf is not None
         self.width = self.profile.width
@@ -144,7 +145,10 @@ class Canvas:
         for bi, y0, sh, off, nbytes in self._iter_bands(draw_fn):
             h = _hash_slice(self.buf, off, nbytes)
             if force or self._band_hashes[bi] != h:
-                hal.display_blit(self._mv[off : off + nbytes], 0, y0, self.width, sh)
+                if self._blit_fn is not None:
+                    self._blit_fn(self._mv[off : off + nbytes], 0, y0, self.width, sh)
+                else:
+                    hal.display_blit(self._mv[off : off + nbytes], 0, y0, self.width, sh)
                 self._band_hashes[bi] = h
                 pushed += 1
             else:

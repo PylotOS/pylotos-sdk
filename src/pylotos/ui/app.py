@@ -48,6 +48,7 @@ class App:
         poll_ms=25,
         style=None,
         user_style=None,
+        rig=None,
     ):
         self.title = str(title or "PylotOS App")
         self.state = state if isinstance(state, State) else State()
@@ -56,6 +57,7 @@ class App:
         if not self.screens:
             self.screens = [Screen("Main", children=[])]
         self.shell = shell
+        self.rig = rig
         self.poll_ms = max(10, int(poll_ms))
 
         self.active_screen = 0
@@ -107,11 +109,16 @@ class App:
         self.mark_dirty()
 
     def close(self):
-        """Unsubscribe theme/state listeners and drop cached frame layout."""
+        """Unsubscribe theme/state listeners, deinit attached rig, and drop cached frame layout."""
         theme.theme_manager.unsubscribe(self._on_theme_change)
         self.state.unsubscribe(self._on_state_change)
         self._frame_layout = None
         self._frame_leaves = None
+        if self.rig is not None and hasattr(self.rig, "deinit"):
+            try:
+                self.rig.deinit()
+            except Exception:
+                pass
 
     def _index_tree(self):
         self._widgets_by_id = {}
@@ -768,7 +775,13 @@ class App:
     async def run_async(self, cv=None, should_stop=None):
         """Run the cooperative UI, input, timer, and Web Dashboard sync loop."""
         if cv is None:
-            cv = self.shell.cv if (self.shell is not None and hasattr(self.shell, "cv")) else Canvas()
+            if self.rig is not None:
+                disp_info = hal.display_info() if hasattr(hal, "display_info") else {"present": False}
+                prim = self.rig.primary_display() if hasattr(self.rig, "primary_display") else None
+                if not disp_info.get("present") and prim is not None:
+                    cv = Canvas(display_info=prim.display_info(), blit_fn=prim.blit_rgb565)
+            if cv is None:
+                cv = self.shell.cv if (self.shell is not None and hasattr(self.shell, "cv")) else Canvas()
         self.display_profile = cv.profile
         self.input_profile = InputProfile.detect()
         self._running = True
@@ -829,6 +842,11 @@ class App:
             theme.theme_manager.unsubscribe(self._on_theme_change)
             self._frame_layout = None
             self._frame_leaves = None
+            if self.rig is not None and hasattr(self.rig, "deinit"):
+                try:
+                    self.rig.deinit()
+                except Exception:
+                    pass
             if self.shell is not None and getattr(self.shell, "active_ui_app", None) is self:
                 self.shell.active_ui_app = None
                 if hasattr(self.shell, "web_svc"):
