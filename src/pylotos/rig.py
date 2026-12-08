@@ -163,6 +163,20 @@ _SPECS = {
     "generic_ds18b20": {"cat": "sensor", "mod": "sens_ds18b20", "cls": "DS18B20Sensor"},
     "m5_unit_pahub": {"cat": "hub", "mod": "hub_pahub2", "cls": "PaHub2Mux", "i2c": 0x70},
     "grove_i2c_mux": {"cat": "hub", "mod": "hub_pahub2", "cls": "PaHub2Mux", "i2c": 0x70},
+    "generic_ili9341_240x320": {"cat": "display", "mod": "disp_tft_spi", "cls": "TftSpiDisplay", "kw": {"width": 240, "height": 320, "controller": "ILI9341", "shape": "rect"}},
+    "generic_hd44780_1602_i2c": {"cat": "aux_display", "mod": "disp_char_hd44780", "cls": "HD44780I2C", "i2c": 0x27},
+    "generic_tm1637_4digit": {"cat": "aux_display", "mod": "disp_seg_tm1637", "cls": "TM1637Display"},
+    "grove_tm1637": {"cat": "aux_display", "mod": "disp_seg_tm1637", "cls": "TM1637Display"},
+    "generic_max7219_8x8": {"cat": "aux_display", "mod": "disp_matrix_max7219", "cls": "MAX7219Matrix"},
+    "generic_stepper_28byj48_uln2003": {"cat": "actuator", "mod": "act_stepper_28byj", "cls": "Stepper28BYJ48"},
+    "generic_driver_l298n": {"cat": "actuator", "mod": "act_motor_hbridge", "cls": "HBridgeMotor"},
+    "generic_pca9685_16ch": {"cat": "actuator", "mod": "act_pca9685", "cls": "PCA9685Driver", "i2c": 0x40},
+    "grove_pwm_pca9685": {"cat": "actuator", "mod": "act_pca9685", "cls": "PCA9685Driver", "i2c": 0x40},
+    "generic_bh1750": {"cat": "sensor", "mod": "sens_light_bh1750", "cls": "BH1750Sensor", "i2c": 0x23},
+    "generic_ina219": {"cat": "sensor", "mod": "sens_power_ina219", "cls": "INA219Sensor", "i2c": 0x40},
+    "generic_ads1115": {"cat": "sensor", "mod": "sens_adc_ads1115", "cls": "ADS1115Sensor", "i2c": 0x48},
+    "generic_mq2": {"cat": "sensor", "mod": "sens_gas_mq2", "cls": "MQ2GasSensor"},
+    "grove_gas_mq2": {"cat": "sensor", "mod": "sens_gas_mq2", "cls": "MQ2GasSensor"},
 }
 
 
@@ -267,6 +281,16 @@ class Rig:
             self._buses[canonical] = bus
             addr = self._parse_addr(att, int(spec["i2c"]))
             inst = cls(bus=bus, addr=addr, **kw)
+        elif pid in ("generic_tm1637_4digit", "grove_tm1637"):
+            inst = cls(clk_pin=pins.get("clk", 5), dio_pin=pins.get("dio", 6))
+        elif pid == "generic_max7219_8x8":
+            inst = cls(cs_pin=pins.get("cs", 5), sck_pin=pins.get("sck", pins.get("clk")), mosi_pin=pins.get("mosi", pins.get("din")))
+        elif pid == "generic_stepper_28byj48_uln2003":
+            inst = cls(in1=pins.get("in1", 4), in2=pins.get("in2", 5), in3=pins.get("in3", 6), in4=pins.get("in4", 7))
+        elif pid == "generic_driver_l298n":
+            inst = cls(in1=pins.get("in1", 4), in2=pins.get("in2", 5), ena=pins.get("ena"), ledc_timer=att.get("ledcTimer", 2))
+        elif pid in ("generic_mq2", "grove_gas_mq2"):
+            inst = cls(ao_pin=pins.get("ao", pins.get("sig", 1)), do_pin=pins.get("do"))
         elif pid == "generic_rotary_encoder_ky040":
             inst = cls(clk_pin=pins.get("clk", 1), dt_pin=pins.get("dt", 2), sw_pin=pins.get("sw", 4))
         elif pid == "generic_joystick_ky023":

@@ -35,13 +35,13 @@ def _reload_ui():
 
 
 def test_p0_sdk_1_package_json_includes_all_frozen_pylotos_modules() -> None:
-    """`package.json` mip manifest lists all 30 runtime `.py` files under `src/pylotos/`."""
+    """`package.json` mip manifest lists all 40 runtime `.py` files under `src/pylotos/`."""
     doc = json.loads((SDK_ROOT / "package.json").read_text(encoding="utf-8"))
     actual = sorted(
         p.relative_to(SDK_ROOT / "src").as_posix()
         for p in (SDK_ROOT / "src" / "pylotos").rglob("*.py")
     )
-    assert len(actual) == 30
+    assert len(actual) == 40
 
     urls = doc["urls"]
     dsts = [dst for dst, _src in urls]

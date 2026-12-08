@@ -29,7 +29,17 @@
     ["pylotos/drivers/sens_dht.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_dht.py"],
     ["pylotos/drivers/sens_ds18b20.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_ds18b20.py"],
     ["pylotos/drivers/sens_env_i2c.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_env_i2c.py"],
-    ["pylotos/drivers/sens_hcsr04.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_hcsr04.py"]
+    ["pylotos/drivers/sens_hcsr04.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_hcsr04.py"],
+    ["pylotos/drivers/disp_char_hd44780.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/disp_char_hd44780.py"],
+    ["pylotos/drivers/disp_seg_tm1637.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/disp_seg_tm1637.py"],
+    ["pylotos/drivers/disp_matrix_max7219.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/disp_matrix_max7219.py"],
+    ["pylotos/drivers/act_stepper_28byj.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/act_stepper_28byj.py"],
+    ["pylotos/drivers/act_motor_hbridge.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/act_motor_hbridge.py"],
+    ["pylotos/drivers/act_pca9685.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/act_pca9685.py"],
+    ["pylotos/drivers/sens_light_bh1750.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_light_bh1750.py"],
+    ["pylotos/drivers/sens_power_ina219.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_power_ina219.py"],
+    ["pylotos/drivers/sens_adc_ads1115.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_adc_ads1115.py"],
+    ["pylotos/drivers/sens_gas_mq2.py", "github:PylotOS/pylotos-sdk/src/pylotos/drivers/sens_gas_mq2.py"]
   ],
   "version": "2026.12.0.dev0"
 }

@@ -22,7 +22,7 @@ HW_EXAMPLES_DIR = SDK_ROOT.parent / "pylotos-hardware" / "examples"
 
 def test_clean_room_driver_byte_budgets_and_i2c_contract() -> None:
     driver_files = sorted(DRIVERS_DIR.glob("*.py"))
-    assert len(driver_files) == 15
+    assert len(driver_files) == 25
     for p in driver_files:
         raw = p.read_text(encoding="utf-8")
         size = p.stat().st_size
@@ -305,3 +305,91 @@ def test_all_18_flagship_hil_scripts_pass_on_mock_hal(monkeypatch) -> None:
             os.chdir(old_cwd)
 
     assert len(passed_ids) == 18
+
+
+def test_m4_extended_clean_room_drivers_and_ili9341() -> None:
+    install_sim("seeed_xiao_esp32s3")
+    from pylotos.drivers.sens_gas_mq2 import MQ2GasSensor
+    from pylotos.rig import Rig
+
+    rig = Rig({
+        "schemaVersion": "1.0",
+        "boardId": "seeed_xiao_esp32s3",
+        "attachments": [
+            {"attachmentId": "ili", "peripheralId": "generic_ili9341_240x320", "pins": {"cs": 2, "dc": 3, "rst": 4}, "enabled": True},
+            {"attachmentId": "lcd", "peripheralId": "generic_hd44780_1602_i2c", "pins": {"sda": 5, "scl": 6}, "enabled": True},
+            {"attachmentId": "seg", "peripheralId": "generic_tm1637_4digit", "pins": {"clk": 7, "dio": 8}, "enabled": True},
+            {"attachmentId": "mat", "peripheralId": "generic_max7219_8x8", "pins": {"cs": 9}, "enabled": True},
+            {"attachmentId": "stp", "peripheralId": "generic_stepper_28byj48_uln2003", "pins": {"in1": 1, "in2": 2, "in3": 3, "in4": 4}, "enabled": True},
+            {"attachmentId": "mot", "peripheralId": "generic_driver_l298n", "pins": {"in1": 10, "in2": 11, "ena": 12}, "enabled": True},
+            {"attachmentId": "pca", "peripheralId": "generic_pca9685_16ch", "pins": {"sda": 5, "scl": 6}, "enabled": True},
+            {"attachmentId": "lux", "peripheralId": "generic_bh1750", "pins": {"sda": 5, "scl": 6}, "enabled": True},
+            {"attachmentId": "pwr", "peripheralId": "generic_ina219", "pins": {"sda": 5, "scl": 6}, "enabled": True},
+            {"attachmentId": "adc", "peripheralId": "generic_ads1115", "pins": {"sda": 5, "scl": 6}, "enabled": True},
+            {"attachmentId": "gas", "peripheralId": "generic_mq2", "pins": {"ao": 1}, "enabled": True},
+        ],
+    })
+
+    # ILI9341 attaches primary display without aux displays overriding it
+    assert sys.modules["hal"].display_info()["present"] is True
+    assert sys.modules["hal"].display_info()["controller"] == "ILI9341"
+    assert (sys.modules["hal"].display_info()["width"], sys.modules["hal"].display_info()["height"]) == (240, 320)
+
+    lcd = rig.display("lcd")
+    lcd.move_to(0, 0)
+    lcd.putstr("PYLOTOS RIG")
+    assert lcd.lines()[0].startswith("PYLOTOS RIG")
+
+    seg = rig.display("seg")
+    seg.show_number(42, colon=True)
+    assert len(seg.segments()) == 4
+    seg.clear()
+    assert seg.segments() == b"\x00\x00\x00\x00"
+
+    mat = rig.display("mat")
+    mat.pixel(3, 4, 1)
+    assert mat.get_pixel(3, 4) == 1
+    mat.show()
+
+    stp = rig.actuator("stp")
+    assert stp.step(4, delay_ms=0) == 4
+    assert stp.step(-2, delay_ms=0) == 2
+
+    mot = rig.actuator("mot")
+    assert mot.drive(75) == 75
+    assert mot.drive(-40) == -40
+    mot.stop(brake=True)
+    assert mot.speed() == 0
+
+    pca = rig.actuator("pca")
+    assert pca.set_servo_angle(0, 90) == 90.0
+    pca.set_duty(1, 0.5)
+    assert pca.channel_state(1)[1] > 0
+
+    assert rig.sensor("lux").read()["lux"] > 0
+    ina = rig.sensor("pwr").read()
+    assert ina["bus_v"] > 0 and "current_ma" in ina and "power_mw" in ina
+    ads = rig.sensor("adc")
+    ads.inject_channel(2, 1.65)
+    assert ads.read()["ch2"] == 1.65
+
+    now_box = [1000]
+    mq2 = MQ2GasSensor(ao_pin=1, warmup_s=20, now_ms_fn=lambda: now_box[0])
+    assert mq2.warmed_up() is False
+    now_box[0] = 22000
+    assert mq2.warmed_up() is True
+    mq2.inject(2400)
+    gas_res = mq2.read()
+    assert gas_res["alarm"] is True and gas_res["warmed_up"] is True
+    mq2.deinit()
+
+    _gas_rig = rig.sensor("gas").read()
+    assert "ppm_est" in _gas_rig
+
+    rig.deinit()
+    assert rig.is_deinitialized() is True
+    assert stp.coils() == (0, 0, 0, 0)
+    assert mot.speed() == 0
+    assert pca._sleeping is True
+    assert sys.modules["hal"].display_info()["present"] is False
+

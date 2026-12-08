@@ -448,6 +448,7 @@ def _attach_core_hal(
         shape: str = "rect",
         bus: str = "i2c",
         addr: int = 0x3C,
+        **_extra: Any,
     ) -> bool:
         _ = (bus, addr)
         env.preset = {
