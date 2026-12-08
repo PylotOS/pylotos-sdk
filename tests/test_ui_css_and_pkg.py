@@ -197,3 +197,48 @@ def test_modular_include_screen_per_display_variant_and_ppkg(tmp_path: Path) -> 
     bad_pkg.write_text(json.dumps(tampered), encoding="utf-8")
     with pytest.raises(ValueError, match="SHA-256 mismatch"):
         unpack_ppkg(bad_pkg, tmp_path / "bad_out")
+
+
+def test_include_screen_supports_canonical_and_legacy_signatures(tmp_path: Path) -> None:
+    app_dir = tmp_path / "compat_pkg"
+    screens_dir = app_dir / "screens"
+    screens_dir.mkdir(parents=True)
+    (screens_dir / "__init__.py").write_text("", encoding="utf-8")
+    (screens_dir / "canonical.py").write_text(
+        "from pylotos import ui\n"
+        "def build_screen(st, app):\n"
+        "    return ui.Screen('Canonical', [ui.Switch('Relay K1', st.bind('ch1'), id='sw_c')], id='scr_c')\n",
+        encoding="utf-8",
+    )
+    (screens_dir / "legacy.py").write_text(
+        "from pylotos import ui\n"
+        "def build_screen(app, st):\n"
+        "    return ui.Screen('Legacy', [ui.Switch('Relay K1', st.bind('ch1'), id='sw_l')], id='scr_l')\n",
+        encoding="utf-8",
+    )
+    (screens_dir / "broken.py").write_text(
+        "def build_screen(st, app):\n"
+        "    return object().non_existent_attr\n",
+        encoding="utf-8",
+    )
+
+    sys.path.insert(0, str(app_dir))
+    try:
+        install_sim("m5stack_core_basic")
+        ui = _ui()
+        app = ui.App("Compat Test", state={"ch1": True})
+        scr_c = app.include_screen("screens.canonical", variant_fallback=False)
+        scr_l = app.include_screen("screens.legacy", variant_fallback=False)
+        assert scr_c.title == "Canonical"
+        assert scr_c.children[0].id == "sw_c"
+        assert scr_l.title == "Legacy"
+        assert scr_l.children[0].id == "sw_l"
+        with pytest.raises(AttributeError):
+            app.include_screen("screens.broken", variant_fallback=False)
+        app.close()
+    finally:
+        if str(app_dir) in sys.path:
+            sys.path.remove(str(app_dir))
+        for mod_name in [m for m in list(sys.modules) if m == "screens" or m.startswith("screens.")]:
+            sys.modules.pop(mod_name, None)
+

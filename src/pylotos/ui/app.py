@@ -181,7 +181,24 @@ class App:
             if last_err is not None:
                 raise last_err
             raise ImportError("Screen builder '{}' not found in {}".format(fn_name, module_name))
-        scr = getattr(mod, fn_name)(self.state, self)
+        fn = getattr(mod, fn_name)
+        use_legacy_order = False
+        code_obj = getattr(fn, "__code__", None)
+        if code_obj is not None:
+            vnames = getattr(code_obj, "co_varnames", ())
+            if len(vnames) >= 2 and vnames[0] == "app" and vnames[1] in ("st", "state"):
+                use_legacy_order = True
+        if use_legacy_order:
+            scr = fn(self, self.state)
+        else:
+            try:
+                scr = fn(self.state, self)
+            except AttributeError as exc:
+                msg = str(exc)
+                if "'App'" in msg or "'State'" in msg:
+                    scr = fn(self, self.state)
+                else:
+                    raise
         return self.add_screen(scr)
 
     def load_style(self, css_or_path, user=False):

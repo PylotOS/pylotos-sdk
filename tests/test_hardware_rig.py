@@ -393,3 +393,30 @@ def test_m4_extended_clean_room_drivers_and_ili9341() -> None:
     assert pca._sleeping is True
     assert sys.modules["hal"].display_info()["present"] is False
 
+
+def test_rig_supports_m5_unit_env3_sht3x() -> None:
+    install_sim("m5stack_core_basic")
+    from pylotos.rig import Rig
+
+    rig = Rig({
+        "schemaVersion": "1.0",
+        "boardId": "m5stack_core_basic",
+        "attachments": [
+            {
+                "attachmentId": "env3",
+                "peripheralId": "m5_unit_env3",
+                "alias": "env3",
+                "pins": {"sda": 21, "scl": 22},
+                "i2cAddress": 0x44,
+                "enabled": True,
+            }
+        ],
+    })
+    try:
+        env3 = rig.sensor("env3")
+        reading = env3.read()
+        assert "temp_c" in reading and "humidity_pct" in reading
+    finally:
+        rig.deinit()
+
+
